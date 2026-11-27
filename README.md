@@ -38,6 +38,8 @@ Em **Dados**, **Criar backup** gera um arquivo compactado verificado. Alteraçõ
 
 O aplicativo usa JavaScript, Tauri e um núcleo Python com SQLite. A interface e o terminal compartilham as validações, os lotes e a auditoria. Para consultas e automação local, inclusive com assistentes, veja o [guia do CLI](docs/CLI.md).
 
+No clone Git, rode `npm ci` para ativar o hook de pré-commit. Ele verifica o diff preparado e roda os testes Python e JavaScript. Rode a suíte Tauri quando mexer no desktop ou na ponte com o núcleo.
+
 ```sh
 python3 -m unittest discover -s tests -q
 node --test tests/*.cjs

@@ -1,0 +1,4 @@
+set -e
+git diff --cached --check
+python3 -B -m unittest discover -s tests -q
+node --test tests/*.cjs
