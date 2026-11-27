@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="light dark">
+  <script src="aparencia.js"></script>
+  <title>Finanças</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark" aria-hidden="true">F</span><b>Finanças</b></div>
+      <nav aria-label="Seções">
+        <button type="button" class="nav-item active" data-view="overview" aria-current="page">Visão geral</button>
+        <button type="button" class="nav-item" data-view="income">Renda e destinação</button>
+        <button type="button" class="nav-item" data-view="entries">Lançamentos</button>
+        <button type="button" class="nav-item" data-view="commitments">Compromissos</button>
+        <button type="button" class="nav-item" data-view="lessons">Serviços</button>
+        <button type="button" class="nav-item" data-view="settlements">Acertos <span id="settlement-count" class="nav-count"></span></button>
+        <button type="button" class="nav-item" data-view="data">Dados</button>
+      </nav>
+      <label class="field appearance-setting"><span>Aparência</span><select id="appearance"><option value="sistema">Sistema</option><option value="claro">Claro</option><option value="escuro">Escuro</option></select></label>
+      <div class="sidebar-bottom"><span class="local-dot"></span><span>Dados neste computador</span></div>
+    </aside>
+    <main class="main-area">
+      <header class="topbar">
+        <div><h1 id="page-title" tabindex="-1">Visão geral</h1><p class="page-period" id="page-period" hidden></p></div>
+        <div class="top-actions">
+          <div class="button-group" role="group" aria-label="Ferramentas do aplicativo">
+            <button class="button" id="refresh" type="button" title="Recarregar os dados locais do aplicativo">Atualizar dados</button>
+            <button class="button" id="manage-categories" type="button">Categorias</button>
+          </div>
+          <button class="button primary" id="new-entry" type="button">Novo registro</button>
+        </div>
+      </header>
+      <div class="finance-period" id="finance-period" hidden>
+        <span class="finance-period-label" id="finance-period-label">Mês de referência</span>
+        <div class="finance-period-options" role="group" aria-labelledby="finance-period-label">
+          <button type="button" class="period-shortcut" data-month-offset="0" aria-pressed="false"><span>Este mês</span><small></small></button>
+          <button type="button" class="period-shortcut" data-month-offset="1" aria-pressed="false"><span>Próximo mês</span><small></small></button>
+          <details id="finance-other-month" class="period-other"><summary class="period-shortcut"><span>Outro mês</span><small></small></summary>
+            <div class="month-picker"><label class="field" for="month"><span>Escolher mês e ano</span><input id="month" type="month"></label></div>
+          </details>
+        </div>
+      </div>
+      <div id="notice" class="notice" hidden></div>
+      <div id="content" class="content" aria-live="polite"><div class="loading"><span class="spinner" aria-hidden="true"></span>Carregando seus dados…</div></div>
+      <footer class="app-footer" id="updated-at"></footer>
+    </main>
+  </div>
+
+  <dialog id="financial-dialog" class="dialog"><form id="financial-form"><div class="dialog-head"><div><h2 id="financial-dialog-title">Novo registro</h2></div><button class="icon-button" type="button" data-close="financial-dialog" aria-label="Fechar">×</button></div><div id="financial-fields" class="form-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="financial-dialog">Cancelar</button><button class="button primary" type="submit">Revisar cadastro</button></div></form></dialog>
+  <dialog id="edit-dialog" class="dialog"><form id="edit-form"><div class="dialog-head"><div><h2 id="dialog-title">Editar registro</h2></div><button class="icon-button" type="button" data-close="edit-dialog" aria-label="Fechar">×</button></div><div id="edit-fields" class="form-fields"></div><label class="field"><span>Motivo da alteração</span><textarea name="motivo" required minlength="4" rows="2" placeholder="Ex.: valor conferido no comprovante"></textarea></label><div class="dialog-actions"><button class="button quiet" type="button" data-close="edit-dialog">Cancelar</button><button class="button quiet" id="review-annul" type="button" hidden>Revisar anulação</button><button class="button primary" id="review-edit" type="submit">Revisar alteração</button></div></form></dialog>
+  <dialog id="subscriptions-dialog" class="dialog" aria-labelledby="subscriptions-title"><div class="dialog-head"><div><h2 id="subscriptions-title">Assinaturas e planos</h2><p class="muted" id="subscriptions-month"></p></div><button class="icon-button" type="button" data-close="subscriptions-dialog" aria-label="Fechar assinaturas" autofocus>×</button></div><p id="subscriptions-total"></p><div id="subscriptions-content"></div></dialog>
+  <dialog id="settle-dialog" class="dialog"><form id="settle-form"><div class="dialog-head"><div><h2 id="settle-title">Registrar pagamento</h2></div><button class="icon-button" type="button" data-close="settle-dialog" aria-label="Fechar">×</button></div><p id="settle-balance" class="muted"></p><div class="form-fields"><label class="field"><span>Valor recebido ou pago</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label><label class="field"><span>Data</span><input name="data" type="date" required></label><label class="field span-2"><span>Motivo ou referência</span><textarea name="motivo" rows="2" required minlength="4" placeholder="Confirmação do acerto"></textarea></label></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="settle-dialog">Cancelar</button><button class="button primary" type="submit">Revisar acerto</button></div></form></dialog>
+  <dialog id="review-dialog" class="dialog"><div class="dialog-head"><div><h2>Revisão da alteração</h2></div><button class="icon-button" id="close-review" type="button" aria-label="Fechar">×</button></div><div id="review-content"></div><div class="dialog-actions"><button class="button quiet" id="back-review" type="button">Voltar</button><button class="button primary" id="confirm-save" type="button">Salvar</button></div></dialog>
+  <dialog id="new-dialog" class="dialog"><form id="new-form"><div class="dialog-head"><div><h2>Novo registro</h2></div><button class="icon-button" type="button" data-close="new-dialog" aria-label="Fechar">×</button></div><label class="field"><span>O que deseja registrar?</span><select name="tipo"><option value="despesa">Despesa à vista</option><option value="ajuste">Estorno ou ajuste</option><option value="compra">Compra parcelada</option><option value="compromisso">Assinatura ou compromisso</option><option value="acerto">Acerto com pessoa</option><option value="posicao">Fotografia de saldos</option></select></label><div id="new-fields" class="form-fields new-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="new-dialog">Cancelar</button><button class="button primary" type="submit">Revisar registro</button></div></form></dialog>
+  <dialog id="categories-dialog" class="dialog"><div class="dialog-head"><div><h2>Categorias</h2></div><button class="icon-button" type="button" data-close="categories-dialog" aria-label="Fechar">×</button></div><div id="categories-content"></div><form id="category-form" class="category-create"><label class="field"><span>Nova categoria ou subcategoria</span><input name="nome" required placeholder="Nome"></label><label class="field"><span>Categoria principal</span><select name="pai_id"></select></label><button class="button primary" type="submit">Criar</button><button id="category-cancel-edit" class="button quiet" type="button" hidden>Cancelar edição</button></form></dialog>
+  <dialog id="classify-dialog" class="dialog"><form id="classify-form"><div class="dialog-head"><div><h2>Alterar categoria</h2></div><button class="icon-button" type="button" data-close="classify-dialog" aria-label="Fechar">×</button></div><p class="muted" id="classify-count"></p><div class="form-fields"><label class="field"><span>Categoria</span><select name="categoria_id"></select></label><label class="field"><span>Aplicar a</span><select name="escopo"><option value="origem">Origem e cobranças sem categoria própria</option><option value="item">Somente este item</option></select></label></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="classify-dialog">Cancelar</button><button class="button primary" type="submit">Revisar classificação</button></div></form></dialog>
+  <dialog id="register-dialog" class="dialog"><form id="register-form"><div class="dialog-head"><div><h2>Registrar cobrança</h2></div><button class="icon-button" type="button" data-close="register-dialog" aria-label="Fechar">×</button></div><p class="muted" id="register-description"></p><div id="register-fields" class="form-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="register-dialog">Cancelar</button><button class="button primary" type="submit">Revisar cobrança</button></div></form></dialog>
+  <dialog id="person-dialog" class="dialog" aria-labelledby="person-dialog-title">
+    <form id="person-form">
+      <div class="dialog-head">
+        <h2 id="person-dialog-title">Salvar pessoa</h2>
+        <button class="icon-button" type="button" data-close="person-dialog" aria-label="Fechar">×</button>
+      </div>
+      <label class="field"><span>Nome</span><input name="nome" required></label>
+      <p class="muted">Para incluir acertos anteriores no saldo, use o mesmo nome que aparece nesses registros.</p>
+      <div class="dialog-actions">
+        <button class="button quiet" type="button" data-close="person-dialog">Cancelar</button>
+        <button class="button primary" type="submit">Revisar</button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="import-dialog" class="dialog import-dialog" aria-labelledby="import-title">
+    <div class="dialog-head"><h2 id="import-title">Importar fatura</h2><button class="icon-button" type="button" data-close="import-dialog" aria-label="Fechar">×</button></div>
+    <form id="import-file-form" class="form-fields">
+      <label class="field"><span>Vencimento da fatura</span><input type="date" name="vencimento" required></label>
+      <div class="dialog-actions"><button class="button" type="submit">Escolher OFX</button></div>
+    </form>
+    <form id="import-review-form" hidden>
+      <p id="import-filename" class="muted"></p>
+      <div id="import-rows" class="schedule-list"></div>
+      <p id="import-totals" aria-live="polite"></p>
+      <label id="import-difference" class="field" hidden><span><input name="aceitar_diferenca" type="checkbox"> Confirmo a diferença entre os itens e o saldo do OFX</span></label>
+      <div class="dialog-actions">
+        <button class="button quiet" type="button" id="reread-import">Reler arquivo</button>
+        <button class="button primary" type="submit">Revisar importação</button>
+      </div>
+    </form>
+  </dialog>
+  <script src="servicos.js"></script>
+  <script src="aulas.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,143 @@
+{
+  "id": "exemplo-sintetico-2026-11-v2",
+  "registros": [
+    {
+      "id": "fonte-declaracao-exemplo",
+      "tipo": "fonte",
+      "dados": {
+        "natureza": "declaracao",
+        "data": "2026-11-14",
+        "texto": "Exemplo inventado para demonstrar formato. Nao representa gasto real. Na demonstração, usuário confirma que a assinatura e o curso são integralmente pessoais."
+      }
+    },
+    {
+      "id": "assinatura-exemplo",
+      "tipo": "compromisso",
+      "dados": {
+        "descricao": "Assinatura de demonstração",
+        "inicio": "2026-11-10",
+        "periodicidade_meses": 1,
+        "fases": [
+          {
+            "desde": "2026-11-10",
+            "valor_centavos": 2990,
+            "moeda": "BRL",
+            "pessoal_centavos": 2990
+          }
+        ],
+        "origens": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "exemplo sintético"
+          }
+        ],
+        "contexto": "Exemplo sintético de gasto integralmente pessoal confirmado.",
+        "origens_contexto": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "declaração sintética de responsabilidade"
+          }
+        ],
+        "pessoal_centavos": 2990
+      }
+    },
+    {
+      "id": "compra-exemplo",
+      "tipo": "compra",
+      "dados": {
+        "descricao": "Curso de demonstração parcelado",
+        "data": "2026-11-12",
+        "valor_centavos": 12000,
+        "moeda": "BRL",
+        "cronograma": [
+          {
+            "data": "2026-11-25",
+            "valor_centavos": 4000,
+            "pessoal_centavos": 4000
+          },
+          {
+            "data": "2026-12-25",
+            "valor_centavos": 4000,
+            "pessoal_centavos": 4000
+          },
+          {
+            "data": "2027-01-25",
+            "valor_centavos": 4000,
+            "pessoal_centavos": 4000
+          }
+        ],
+        "origens": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "exemplo sintético"
+          }
+        ],
+        "contexto": "Exemplo sintético de gasto integralmente pessoal confirmado.",
+        "origens_contexto": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "declaração sintética de responsabilidade"
+          }
+        ],
+        "pessoal_centavos": 12000
+      }
+    },
+    {
+      "id": "cobranca-assinatura-exemplo-novembro",
+      "tipo": "cobranca",
+      "dados": {
+        "descricao": "Assinatura de demonstração, novembro",
+        "data": "2026-11-10",
+        "meio": "direto",
+        "valor_centavos": 2990,
+        "moeda": "BRL",
+        "evidencia": "informada",
+        "compromisso": "assinatura-exemplo",
+        "ocorrencia": "2026-11-10",
+        "origens": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "exemplo sintético"
+          }
+        ],
+        "contexto": "Exemplo sintético de gasto integralmente pessoal confirmado.",
+        "origens_contexto": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "declaração sintética de responsabilidade"
+          }
+        ],
+        "pessoal_centavos": 2990
+      }
+    },
+    {
+      "id": "cobranca-curso-exemplo-primeira-parcela",
+      "tipo": "cobranca",
+      "dados": {
+        "descricao": "Curso de demonstração, parcela 1 de 3",
+        "data": "2026-11-12",
+        "meio": "cartao",
+        "vencimento": "2026-11-25",
+        "valor_centavos": 4000,
+        "moeda": "BRL",
+        "evidencia": "informada",
+        "compra": "compra-exemplo",
+        "parcela": 1,
+        "origens": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "exemplo sintético"
+          }
+        ],
+        "contexto": "Exemplo sintético de gasto integralmente pessoal confirmado.",
+        "origens_contexto": [
+          {
+            "fonte": "fonte-declaracao-exemplo",
+            "localizador": "declaração sintética de responsabilidade"
+          }
+        ],
+        "pessoal_centavos": 4000
+      }
+    }
+  ]
+}
