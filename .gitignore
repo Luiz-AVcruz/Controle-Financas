@@ -26,3 +26,6 @@ __pycache__/
 /tests/test_importador_legado.py
 /app/src-tauri/gen/
 /app/src-tauri/install.sh
+
+/node_modules/
+/.husky/_/
