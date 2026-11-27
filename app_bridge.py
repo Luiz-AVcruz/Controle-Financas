@@ -1,0 +1,173 @@
+"""Ponte privada do desktop. Sem rede; todas as escritas passam por Base.aplicar."""
+import argparse
+import copy
+import datetime as dt
+import json
+from pathlib import Path
+import sys
+import uuid
+from nucleo import Base, exigir, mesval, somames, restaurar
+
+EDITAVEIS = {
+ 'cobranca': 'descricao data vencimento valor_centavos pessoal_centavos contexto',
+ 'ajuste': 'descricao data vencimento valor_centavos pessoal_centavos contexto',
+ 'compra': 'descricao data valor_centavos pessoal_centavos cronograma contexto mensalidade_no_orcamento detalhe',
+ 'compromisso': 'descricao inicio fim periodicidade_meses fases pessoal_centavos contexto detalhe',
+ 'acerto': 'descricao pessoa data data_prevista valor_centavos',
+ 'liquidacao_acerto': 'data valor_centavos anulado',
+ 'aulas': 'data saldo_aulas precisao contexto realizadas total_aulas mensalidade_centavos retoma_pagamento_mes meses_sem_mensalidade',
+ 'previsao': 'descricao mes data valor_centavos pessoal_centavos contexto',
+ 'posicao': 'descricao data ativos fatura_informada_centavos observacao',
+ 'renda': 'descricao data valor_centavos',
+ 'aporte': 'descricao data valor_centavos',
+ 'meta_destinacao': 'descricao mes valor_centavos categoria_id',
+}
+
+def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
+    with b.trava():
+        exigir(b.verificar()['integridade'], 'Base sem integridade: consulta bloqueada')
+        e=b.exportar(); rs=e['registros']
+        mes=mes or max((r['dados']['vencimento'][:7] for r in rs.values() if r['tipo']=='fatura' and not r['dados'].get('anulado')),default=dt.date.today().isoformat()[:7])
+        mes=mesval(mes)
+        inicio=dt.date.fromisoformat(mesval(inicio_horizonte or mes)+'-01')
+        referencias=[somames(inicio,n).isoformat()[:7] for n in range(12)]
+        exigir(mes in referencias,'O mês selecionado deve estar no período exibido')
+        meses=[b._mes(ref) for ref in referencias]
+        for m in meses:
+            previsoes=[p for p in m['previsoes_mes_e_tres_seguintes'] if p['data'][:7]==m['mes']]
+            m['previsao_pessoal_centavos']=sum(p['pessoal_centavos'] for p in previsoes if p.get('pessoal_centavos') is not None and p.get('moeda')=='BRL')
+            m['aulas_planejadas_centavos']=sum(p['valor_centavos'] for p in m['planos_aulas_mes'])
+            m['total_planejado_conhecido_centavos']=m['total_conhecido_centavos']+m['previsao_pessoal_centavos']+m['aulas_planejadas_centavos']
+        from analise import analisar_mes, consultar_destinacao, consultar_renda, resumir_compras
+        analises=[analisar_mes(rs,m) for m in meses]
+        for m,a in zip(meses,analises):
+            m['previsao_pessoal_centavos']=a['previsto_centavos']
+            m['aulas_planejadas_centavos']=a['aulas_centavos']
+            m['total_planejado_conhecido_centavos']=a['total_centavos']
+        categorias=[dict(r['dados'],id=i,versao=r['versao'],pai_id=r['dados'].get('pai_id')) for i,r in rs.items() if r['tipo']=='categoria' and not r['dados'].get('anulado')]
+        substituidas={r['dados']['previsao'] for r in rs.values() if r['tipo']=='cobranca' and not r['dados'].get('anulado') and 'previsao' in r['dados']}
+        agenda=sorted([dict(r['dados'],id=i,versao=r['versao']) for i,r in rs.items() if r['tipo']=='previsao' and not r['dados'].get('anulado') and i not in substituidas],key=lambda x:(x['mes'],x.get('data','')))
+        pos=[]
+        for i,r in rs.items():
+            x=r['dados']
+            if r['tipo']=='posicao' and not x.get('anulado'):
+                total=sum(a['valor_centavos'] for a in x['ativos'])
+                foto=dict(x,id=i,total_ativos_centavos=total)
+                if 'fatura_informada_centavos' in x:
+                    foto['ativos_menos_fatura_informada_centavos']=total-x['fatura_informada_centavos']
+                pos.append(foto)
+        from aulas import consultar_aulas
+        calendario=consultar_aulas(rs,mes)
+        from servicos import consultar_servicos
+        servicos=consultar_servicos(rs,mes_servicos)
+        renda=consultar_renda(rs,mes)
+        destinacao=consultar_destinacao(rs,analises[referencias.index(mes)],renda)
+        return dict(registros=rs,mes_selecionado=mes,inicio_horizonte=referencias[0],meses=meses,categorias=categorias,analises=analises,resumos_compras=resumir_compras(rs),agenda=agenda,acertos=b._acertos(),posicoes=sorted(pos,key=lambda x:x['data'],reverse=True),aulas=calendario,servicos=servicos,renda=renda,destinacao=destinacao,pendencias=[dict(r['dados'],id=i) for i,r in rs.items() if r['tipo']=='pendencia' and not r['dados']['resolvida']],atualizado=e['auditoria'][-1]['instante'] if e['auditoria'] else None,editaveis={t:s.split() for t,s in EDITAVEIS.items()})
+
+def preparar(b,pedido):
+    exigir(isinstance(pedido,dict),'Pedido inválido')
+    from aulas import OPERACOES_AULAS, construir_aulas
+    from servicos import OPERACOES_SERVICOS, construir_servicos
+    op=pedido.get('operacao')
+    if op in OPERACOES_AULAS or op in OPERACOES_SERVICOS:
+        lote=(construir_aulas if op in OPERACOES_AULAS else construir_servicos)(b,pedido);prova=b.preparar(lote);rs=b.exportar()['registros']
+        return dict(lote=lote,previa=[{'id':it['id'],'antes':rs.get(it['id'],{}).get('dados'),'depois':it['dados']} for it in lote['registros'] if it['tipo']!='fonte'],avisos=prova['avisos'])
+    from cadastros import OPERACOES, construir
+    if pedido.get('operacao') in OPERACOES:
+        lote=construir(b,pedido);prova=b.preparar(lote);rs=b.exportar()['registros']
+        return dict(lote=lote,previa=[{'id':it['id'],'antes':rs.get(it['id'],{}).get('dados'),'depois':it['dados']} for it in lote['registros'] if it['tipo']!='fonte'],avisos=prova['avisos'])
+    rs=b.exportar()['registros']; rid=pedido.get('id'); exigir(rid in rs,'Registro inexistente')
+    r=rs[rid]; exigir(type(pedido.get('versao')) is int and pedido['versao']==r['versao'],'Registro mudou; atualize a tela antes de editar')
+    exigir(not r['dados'].get('anulado'),'Registro anulado não pode ser editado aqui')
+    motivo=pedido.get('motivo',''); exigir(isinstance(motivo,str) and bool(motivo.strip()),'Informe o motivo')
+    uid=uuid.uuid4().hex; sid='declaracao-app-'+uid
+    origem={'fonte':sid,'localizador':'Declaração no aplicativo desktop: '+motivo}
+    entradas=[{'id':sid,'tipo':'fonte','dados':{'natureza':'declaracao','data':dt.date.today().isoformat(),'texto':motivo+'\n'+json.dumps(pedido,ensure_ascii=False)}}]
+    def corrigir(i,d):
+        old=rs[i]; d=copy.deepcopy(d)
+        if 'origens' in d:d['origens'].append(origem)
+        entradas.append(dict(id=i,tipo=old['tipo'],dados=d,versao_esperada=old['versao'],motivo=motivo))
+    x=copy.deepcopy(r['dados']); alvo=None
+    if pedido.get('operacao')=='editar':
+        if r['tipo']=='aulas' and any(rr['tipo']=='agenda_aulas' and rr['dados']['aulas']==rid and not rr['dados'].get('anulado') for rr in rs.values()):
+            raise ValueError('Saldo inicial preservado. Use Serviços para ajustar o saldo ou corrigir presenças.')
+        patch=pedido.get('patch'); exigir(isinstance(patch,dict) and bool(patch),'Nenhuma alteração informada')
+        exigir(r['tipo'] in EDITAVEIS and set(patch)<=set(EDITAVEIS[r['tipo']].split()),'Campo não editável')
+        for k,v in patch.items():
+            if v is None and (k in ('fim','detalhe','fatura_informada_centavos') or (k in ('data','data_prevista') and r['tipo']=='acerto')): x.pop(k,None)
+            elif k=='observacao' and v is None: x[k]='Saldos declarados na data indicada.'
+            else: x[k]=v
+        if r['tipo'] in ('cobranca','ajuste') and r['dados']['evidencia']=='documentada' and any(k in patch and patch[k]!=r['dados'].get(k) for k in ('valor_centavos','data','vencimento')):
+            x['evidencia']='informada'
+        if any(k in patch for k in ('pessoal_centavos','fases','cronograma','contexto')) and r['tipo'] in ('cobranca','ajuste','compra','compromisso'):
+            x['contexto']=x.get('contexto') or motivo
+            x.setdefault('origens_contexto',[]).append(origem)
+        if r['tipo']=='liquidacao_acerto':alvo=x['acerto']
+        if r['tipo']=='acerto':alvo=rid
+        corrigir(rid,x)
+    elif op=='anular':
+        exigir(r['tipo'] in ('cobranca','ajuste','renda','meta_destinacao','aporte'), 'Este tipo de registro não pode ser anulado por esta ação')
+        x['anulado']=True
+        corrigir(rid,x)
+    elif pedido.get('operacao')=='liquidar':
+        exigir(r['tipo']=='acerto' and x['situacao']=='pendente','Acerto já quitado ou inválido')
+        entradas.append({'id':'liquidacao-'+uid,'tipo':'liquidacao_acerto','dados':{'acerto':rid,'data':pedido.get('data'),'valor_centavos':pedido.get('valor_centavos'),'moeda':'BRL','origens':[origem]}})
+        alvo=rid
+    else: raise ValueError('Operação desconhecida')
+    if alvo:
+        futuro=copy.deepcopy(rs)
+        for it in entradas:futuro[it['id']]={'tipo':it['tipo'],'dados':it['dados']}
+        movimentos=[rr['dados'] for rr in futuro.values() if rr['tipo']=='liquidacao_acerto' and rr['dados']['acerto']==alvo]
+        if movimentos:
+            pago=sum(m['valor_centavos'] for m in movimentos if not m.get('anulado'))
+            a=copy.deepcopy(futuro[alvo]['dados']); a['situacao']='acertado' if pago==a['valor_centavos'] else 'pendente'
+            existentes=[it for it in entradas if it['id']==alvo]
+            if existentes:existentes[0]['dados']['situacao']=a['situacao']
+            else:corrigir(alvo,a)
+    lote={'id':'app-'+uid,'registros':entradas}; prova=b.preparar(lote)
+    return dict(lote=lote,previa=[{'id':it['id'],'antes':rs.get(it['id'],{}).get('dados'),'depois':it['dados']} for it in entradas if it['tipo']!='fonte'],avisos=prova['avisos'])
+
+def aplicar(b,lote,pasta=Path('.'),revisao=None):
+    resultado=b.aplicar(lote,pasta,revisao)
+    if resultado.get('aplicado'):
+        try:
+            pasta=b.raiz/'lotes';pasta.mkdir(mode=0o700,exist_ok=True)
+            arquivo=pasta/(lote['id']+'.json');arquivo.write_text(json.dumps(lote,ensure_ascii=False,indent=2));arquivo.chmod(0o600)
+            (b.raiz/'docs').mkdir(mode=0o700,exist_ok=True)
+            with (b.raiz/'docs/ESTADO.md').open('a') as f:
+                f.write('\n\n## Edição pelo aplicativo — '+dt.datetime.now().isoformat(timespec='seconds')+'\n\nLote `'+lote['id']+'` aplicado com backup verificado e auditoria. Motivos e fontes preservados nos registros. Acertos continuam separados de despesas e renda.\n')
+        except OSError as exc:
+            resultado.setdefault('avisos_operacao',[]).append('Gravação financeira concluída; falhou somente o registro auxiliar em arquivo: '+str(exc))
+    return resultado
+
+def main():
+    parser=argparse.ArgumentParser();parser.add_argument('--raiz',required=True,type=Path);parser.add_argument('--backups',type=Path,default=Path.home()/'Misc/Backups/Finanças');a=parser.parse_args()
+    try:
+        req=json.load(sys.stdin);b=Base(a.raiz,a.backups);acao=req['acao'];d=req.get('dados',{})
+        if acao=='consultar':
+            res=consultar(b,d.get('mes'),d.get('inicio_horizonte'),d.get('mes_servicos')) if b.db.exists() or b.db.is_symlink() else {'base_ausente':True}
+        elif acao=='iniciar':
+            b.raiz.mkdir(parents=True,exist_ok=True,mode=0o700)
+            res=b.iniciar()
+        elif acao=='backup':
+            exigir(b.db.is_file(),'Crie ou abra uma base para fazer backup.')
+            res=b.backup()
+        elif acao=='restaurar':
+            exigir(Path(d['arquivo']).is_file(),'Escolha um arquivo de backup local.')
+            destino=Path(d['destino'])
+            destino.parent.mkdir(parents=True,exist_ok=True,mode=0o700)
+            res=restaurar(d['arquivo'],destino,exigir_base=True)
+        elif acao=='ler_ofx':
+            from ofx import revisar_fatura
+            res=revisar_fatura(b,Path(d['arquivo']),d.get('vencimento'))
+        elif acao=='preparar_ofx':
+            from ofx import preparar_fatura
+            res=preparar_fatura(b,Path(d['arquivo']),d['pedido'])
+        elif acao=='preparar':res=preparar(b,d)
+        elif acao=='aplicar':res=aplicar(b,d['lote'],Path(d.get('pasta','.')),d.get('revisao'))
+        else:raise ValueError('Operação desconhecida')
+        print(json.dumps({'ok':True,'resultado':res},ensure_ascii=False))
+    except Exception as exc:
+        print(json.dumps({'ok':False,'erro':str(exc)},ensure_ascii=False));return 1
+    return 0
+if __name__=='__main__':sys.exit(main())
