@@ -552,7 +552,8 @@ def validar(registros):
                     and n % c["periodicidade_meses"] == 0
                     and somames(d, n) == target
                     and (not c.get("fim") or x["ocorrencia"] < c["fim"]),
-                    "Ocorrência fora do compromisso",
+                    "Ocorrência fora do compromisso. Há cobrança em uma data que o início, o término "
+                    "ou o intervalo informado deixa de fora",
                 )
                 chave = (x["compromisso"], x["ocorrencia"])
                 exigir(x.get("anulado") or chave not in ocorrencias, "Ocorrência já cobrada")

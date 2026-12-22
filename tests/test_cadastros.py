@@ -149,6 +149,36 @@ class CadastroTest(unittest.TestCase):
         s=consultar(self.b,'2026-12')
         for mes in s['analises'][:2]:self.assertEqual(mes['categorias'][0]['id'],b)
 
+    def test_editar_minha_parte_da_assinatura_muda_a_previsao(self):
+        self.salvar(operacao='criar_compromisso', descricao='Plano', inicio='2027-01-10', periodicidade_meses=1,
+                    valor_centavos=10000, pessoal_centavos=10000)
+        rid = next(iter(self.registros('compromisso')))
+        previsto = lambda: [a['previsto_centavos'] for a in consultar(self.b, '2027-01')['analises'][:3]]
+        self.salvar(operacao='editar', id=rid, versao=1, patch={'pessoal_centavos': 4000}, motivo='Passei a dividir')
+        self.assertEqual(previsto(), [4000] * 3)
+        fases = self.registros('compromisso')[rid]['dados']['fases']
+        fases.append(dict(desde='2027-03-10', valor_centavos=12000, pessoal_centavos=5000, moeda='BRL'))
+        self.salvar(operacao='editar', id=rid, versao=2, patch={'fases': fases}, motivo='Novo preço')
+        self.salvar(operacao='editar', id=rid, versao=3, patch={'pessoal_centavos': 3000}, motivo='Nova divisão')
+        self.assertEqual(previsto(), [3000, 3000, 5000])
+        fases = self.registros('compromisso')[rid]['dados']['fases']
+        fases[0]['pessoal_centavos'] = 2000
+        self.salvar(operacao='editar', id=rid, versao=4, patch={'fases': fases}, motivo='Parte por preço')
+        with self.assertRaisesRegex(ValueError, 'Altere sua parte em cada um'):
+            preparar(self.b, dict(operacao='editar', id=rid, versao=5, patch={'pessoal_centavos': 1000}, motivo='Sem efeito'))
+
+    def test_mudar_inicio_da_assinatura_acompanha_o_primeiro_preco(self):
+        self.salvar(operacao='criar_compromisso', descricao='Plano', inicio='2027-01-10', periodicidade_meses=1,
+                    valor_centavos=10000, pessoal_centavos=10000)
+        rid = next(iter(self.registros('compromisso')))
+        for versao, inicio in enumerate(('2027-02-15', '2027-01-05'), 1):
+            self.salvar(operacao='editar', id=rid, versao=versao, patch={'inicio': inicio}, motivo='Data corrigida')
+            self.assertEqual(self.registros('compromisso')[rid]['dados']['fases'][0]['desde'], inicio)
+        self.salvar(operacao='registrar_previsao', id=rid, versao=3, ocorrencia='2027-01-05', data='2026-12-20',
+                    vencimento='2027-01-05', meio='cartao', valor_centavos=10000, pessoal_centavos=10000)
+        with self.assertRaisesRegex(ValueError, 'Há cobrança em uma data'):
+            preparar(self.b, dict(operacao='editar', id=rid, versao=3, patch={'inicio': '2027-01-08'}, motivo='Outra data'))
+
     def test_registrar_mensalidade_nao_duplica_aulas_nem_debita_creditos(self):
         cat=self.categoria('Música')
         fonte=next(iter(self.registros('fonte')));orig=[{'fonte':fonte,'localizador':'Declaração sintética'}]

@@ -119,6 +119,25 @@ def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
         )
 
 
+def _acompanhar_fases(antes, x, patch):
+    """Leva às fases as mudanças feitas nos campos gerais da assinatura."""
+    fases = x["fases"]
+    if "inicio" in patch and fases and fases[0].get("desde") == antes["inicio"]:
+        fases[0]["desde"] = x["inicio"]
+    if "pessoal_centavos" not in patch:
+        return
+    geral = antes.get("pessoal_centavos")
+    originais = antes["fases"]
+    aplicada = False
+    for i, fase in enumerate(fases):
+        parte = fase.get("pessoal_centavos")
+        mudou = i >= len(originais) or parte != originais[i].get("pessoal_centavos")
+        if not mudou and parte == geral:
+            fase["pessoal_centavos"] = x["pessoal_centavos"]
+        aplicada = aplicada or fase.get("pessoal_centavos") in (None, x["pessoal_centavos"])
+    exigir(aplicada, "Cada preço desta assinatura tem uma parte própria. Altere sua parte em cada um.")
+
+
 def preparar(b, pedido):
     exigir(isinstance(pedido, dict), "Pedido inválido")
     from aulas import OPERACOES_AULAS, construir_aulas
@@ -282,6 +301,8 @@ def preparar(b, pedido):
                 x[k] = "Saldos declarados na data indicada."
             else:
                 x[k] = v
+        if r["tipo"] == "compromisso":
+            _acompanhar_fases(r["dados"], x, patch)
         if (
             r["tipo"] in ("cobranca", "ajuste")
             and r["dados"]["evidencia"] == "documentada"
