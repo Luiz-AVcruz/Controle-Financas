@@ -35,6 +35,7 @@ const source=fs.readFileSync('app/ui/servicos.js','utf8');
   await form.onsubmit({preventDefault(){}});
   assert.equal(response.operacao,'salvar_servico');
   assert.equal(response.tarifa_centavos,10001);
+  assert.equal(dialog.open,true,'o formulário fica aberto até salvar');
   agendar.onclick();
   assert.match(output.textContent,/15002/);
   dados={servico:'f',data:'2026-11-18',estado:'prevista',unidade:'hora',valor:'100,01',horas:'1',minutos:'30'};

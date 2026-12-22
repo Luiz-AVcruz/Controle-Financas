@@ -76,6 +76,27 @@ console.log('Confirmação curta, pendências recolhidas e falha auxiliar destac
 // Os formulários constroem pedidos completos, inclusive responsabilidade e vínculos.
 const moneyCode=source.slice(source.indexOf('function parseMoney('),source.indexOf('  const dateLabel ='));
 const {validOfxShare}=vm.runInNewContext(moneyCode+';({validOfxShare})');
+const parseMoney=vm.runInNewContext(moneyCode+';parseMoney');
+for(const [texto,esperado] of [['1234,56',123456],['1.234,56',123456],['R$ 1.234.567,8',123456780],['1.234.567',123456700],['12.5',1250]])
+  assert.equal(parseMoney(texto),esperado,texto);
+assert.equal(parseMoney('-1.234,56',true),-123456);
+for(const texto of ['1.234','12.34,56','1.23,45','1234.567,00','-5','1,234','']) assert.throws(()=>parseMoney(texto),/como 1234,56/,texto);
+
+// O sinal de estornos e descontos vem da natureza, mesmo quando é omitido.
+const patchCode=source.slice(source.indexOf('function changedPatch('),source.indexOf("$('#edit-form').addEventListener"));
+const patchDe=(natureza,valor,campos)=>{
+  const sandbox={BigInt,Number,Math,JSON,Object,Error,editRecord:{tipo:'ajuste',dados:{natureza,valor_centavos:valor,pessoal_centavos:null}},
+    FormData:class{constructor(f){this.d=f}has(k){return k in this.d}get(k){return this.d[k]}},$:()=>null,readAssets(){}};
+  vm.runInNewContext(moneyCode+patchCode+';this.f=changedPatch',sandbox);
+  return JSON.parse(JSON.stringify(sandbox.f(campos)));
+};
+assert.deepEqual(patchDe('estorno',-9000,{pessoal_centavos:'90,00'}),{pessoal_centavos:-9000});
+assert.deepEqual(patchDe('estorno',-9000,{pessoal_centavos:'-45,00'}),{pessoal_centavos:-4500});
+assert.deepEqual(patchDe('desconto',-9000,{valor_centavos:'80,00',pessoal_centavos:'0'}),{valor_centavos:-8000,pessoal_centavos:0});
+assert.deepEqual(patchDe('juros',200,{pessoal_centavos:'2,00'}),{pessoal_centavos:200});
+assert.deepEqual(patchDe('outro',-500,{pessoal_centavos:'5,00'}),{pessoal_centavos:-500});
+assert.deepEqual(patchDe('outro',-500,{valor_centavos:'7,00',pessoal_centavos:'-7,00'}),{valor_centavos:700,pessoal_centavos:700});
+console.log('Valores com milhar e sinal dos ajustes: aprovados');
 const share={setCustomValidity(message){this.message=message}};
 for(const [value,valid] of [['',true],['0',true],['12,34',true],['12,35',false],['-1',false],['1,234',false]]){
   share.value=value;

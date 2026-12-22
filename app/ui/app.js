@@ -42,10 +42,13 @@
       .trim()
       .replace(/R\$\s*/g, '')
       .replace(/\s/g, '');
-    if (!(signed ? /^-?\d+(?:[,.]\d{1,2})?$/ : /^\d+(?:[,.]\d{1,2})?$/).test(t))
-      throw Error('Informe um valor em reais, com até duas casas decimais.');
-    const neg = t.startsWith('-'),
-      clean = neg ? t.slice(1) : t;
+    const neg = signed && t.startsWith('-');
+    let clean = neg ? t.slice(1) : t;
+    // Milhar só é aceito com vírgula decimal ou grupos repetidos; 1.234 sozinho é ambíguo.
+    if (/^\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(clean) || /^\d{1,3}(?:\.\d{3}){2,}$/.test(clean))
+      clean = clean.replaceAll('.', '');
+    if (!/^\d+(?:[,.]\d{1,2})?$/.test(clean))
+      throw Error('Informe um valor em reais, como 1234,56 ou 1.234,56.');
     const [a, b = ''] = clean.replace(',', '.').split('.');
     const n = BigInt(a) * 100n + BigInt((b + '00').slice(0, 2));
     if (n > BigInt(Number.MAX_SAFE_INTEGER)) throw Error('Valor fora do limite seguro.');
@@ -402,11 +405,17 @@
     );
     const predicts = nextCommitmentPredictions(getMonths(), monthInput.value);
     const month = monthInput.value;
+    const activeInstallments = (r) => {
+      const known = state.resumos_compras?.[r.id]?.parcelas;
+      return known
+        ? known.filter((x) => x.estado !== 'cancelada')
+        : (r.dados.cronograma || []).filter((x) => !x.origens_cancelamento);
+    };
     const ended = (r) =>
       r.dados.fim?.slice(0, 7) < month ||
       (r.tipo === 'compra' &&
         r.dados.cronograma?.length > 0 &&
-        r.dados.cronograma.every((x) => x.data.slice(0, 7) < month));
+        activeInstallments(r).every((x) => x.data.slice(0, 7) < month));
     const due = (r) =>
       predicts.get(r.id)?.data ||
       state.aulas?.professores?.find((p) => p.id === r.id)?.proximo_pagamento?.data ||
@@ -744,8 +753,18 @@
       'fatura_informada_centavos',
     ])
       if (fd.has(k)) {
-        const v = fd.get(k).trim(),
-          parsed = v === '' ? null : parseMoney(v, editRecord.tipo === 'ajuste');
+        const v = fd.get(k).trim();
+        let parsed = v === '' ? null : parseMoney(v, editRecord.tipo === 'ajuste');
+        if (parsed && editRecord.tipo === 'ajuste') {
+          // O sinal vem da natureza do ajuste. Em "outro", sua parte acompanha o valor integral.
+          const total = patch.valor_centavos ?? d.valor_centavos;
+          const sign = ['estorno', 'desconto'].includes(d.natureza)
+            ? -1
+            : d.natureza === 'juros'
+              ? 1
+              : Math.sign(k === 'pessoal_centavos' && total ? total : parsed);
+          parsed = sign * Math.abs(parsed);
+        }
         if (
           ['renda', 'meta_destinacao', 'aporte'].includes(editRecord.tipo) &&
           k === 'valor_centavos' &&
@@ -1087,6 +1106,7 @@
       for (const name of ['edit', 'financial', 'classify', 'register', 'person', 'categories']) {
         $(`#${name}-dialog[open]`)?.close();
       }
+      content.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());
       const focus = lastTrigger || document.activeElement;
       lastTrigger = null;
       const target = focus?.id

@@ -243,7 +243,6 @@ window.FinancasServicos = (() => {
           resumo = `Vincular à sessão de ${record.descricao} a cobrança “${x.descricao}” de ${cents(x.valor_centavos)}, em ${dateLabel(x.data)}.`;
         }
         await prepare(pedido, resumo);
-        dialog.close();
       } catch (err) {
         setNotice(err.message || String(err), 'error');
       }

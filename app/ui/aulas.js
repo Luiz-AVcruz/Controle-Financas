@@ -274,13 +274,7 @@ window.FinancasAulas = (() => {
           .sort((a, b) => String(b[1].dados.data).localeCompare(String(a[1].dados.data)));
         html =
           input('Data do pagamento', 'data', hoje(), 'date', 'required') +
-          input(
-            'Valor pago',
-            'valor',
-            valorSugerido,
-            'text',
-            'required inputmode="decimal"',
-          ) +
+          input('Valor pago', 'valor', valorSugerido, 'text', 'required inputmode="decimal"') +
           input(
             'Aulas adquiridas',
             'quantidade',
@@ -339,7 +333,6 @@ window.FinancasAulas = (() => {
             },
             label,
           );
-          dialog.close();
         } catch (err) {
           setNotice(err.message || String(err), 'error');
         }
@@ -529,7 +522,6 @@ window.FinancasAulas = (() => {
           pedido,
           `${root.querySelector('#lesson-form-title').textContent}${p?.professor ? ' · ' + p.professor : ''}`,
         );
-        dialog.close();
       } catch (err) {
         setNotice(err?.message || String(err), 'error');
       }

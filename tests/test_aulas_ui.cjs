@@ -23,7 +23,7 @@ assert.match(content.innerHTML,/Reposição ou aula extra/);
 assert(content.innerHTML.indexOf('class="lesson-calendar"')<content.innerHTML.indexOf('Professores e créditos'));
 assert.match(content.innerHTML,/id="new-service-session" hidden disabled/);
 els['#lesson-extra'].onclick();answers={professor:'r',motivo:'Reposição em dia adicional',data:'2026-11-19',estado:'prevista'};await form.onsubmit({preventDefault(){}});assert.equal(result.aulas_id,'r');assert.equal(result.extra,true);assert.equal(result.estado,'prevista');
-session.onclick();assert.equal(dialog.open,true);answers={motivo:'Aula confirmada',data:'2026-11-18',estado:'realizada'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'registrar_aula');assert.equal(result.estado,'realizada');assert.equal(result.data_original,'2026-11-18');assert.equal(result.versao_sessao,0);assert.equal(dialog.open,false);
+session.onclick();assert.equal(dialog.open,true);answers={motivo:'Aula confirmada',data:'2026-11-18',estado:'realizada'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'registrar_aula');assert.equal(result.estado,'realizada');assert.equal(result.data_original,'2026-11-18');assert.equal(result.versao_sessao,0);assert.equal(dialog.open,true,'o formulário fica aberto até salvar');dialog.close();
 session.onclick();answers={motivo:'Não houve aula',data:'2026-11-25',estado:'nao_aconteceu'};await form.onsubmit({preventDefault(){}});assert.equal(result.data_original,'2026-11-18');assert.equal(result.data,'2026-11-25');assert.equal(result.estado,'nao_aconteceu');
 pay.onclick();answers={motivo:'Compra de pacote',data:'2026-11-18',valor:'560,00',quantidade:'10',meio:'direto'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'pagar_aulas');assert.equal(result.valor_centavos,56000);assert.equal(result.quantidade,10);
 const proximo=state.aulas.professores[0].proximo_pagamento;
@@ -45,6 +45,7 @@ assert.match(content.innerHTML,/<dt>Não aconteceram<\/dt><dd>0<\/dd>/);
 session.dataset.session='extra-feita';
 session.onclick();
 await remover();
+assert.equal(dialog.open,true);
 assert.equal(result.operacao,'excluir_aula_extra');
 assert.equal(result.id_sessao,'extra-feita');
 assert.equal(result.versao_sessao,1);
@@ -68,6 +69,18 @@ vm.runInContext('renderCommitments();',commitmentVm);
 assert.match(commitment.content.innerHTML,/Saldo de referência \(2026-11-15\)/);
 assert.match(commitment.content.innerHTML,/6<\/b>/);
 console.log('Compromissos: saldo atualizado, referência histórica e navegação aprovados');
+
+// Parcelas canceladas não mantêm a compra entre as ativas.
+const parcelas=['2026-12-09','2027-01-09','2027-02-09'].map(data=>({data,valor_centavos:100}));
+commitment.allRecords=()=>[{id:'curso',tipo:'compra',dados:{descricao:'Curso',cronograma:parcelas,valor_centavos:300,pessoal_centavos:300}}];
+commitment.detalheCompra=()=>'';
+commitment.monthInput.value='2027-01';
+for(const [estado,encerrada] of [['prevista',false],['cancelada',true],['lancada',false]]){
+  commitment.state.resumos_compras={curso:{parcelas:parcelas.map((p,i)=>({...p,estado:i?estado:'lancada'}))}};
+  vm.runInContext('renderCommitments();',commitmentVm);
+  assert.equal(/Encerrados em meses anteriores/.test(commitment.content.innerHTML),encerrada,estado);
+}
+delete commitment.state.resumos_compras;
 
 // Fases e próximas previsões respeitam o mês selecionado e o período ativo.
 const phaseCommitment={id:'plan',tipo:'compromisso',dados:{descricao:'Plano',inicio:'2026-12-01',fim:'2027-12-31',periodicidade_meses:1,valor_centavos:1000,pessoal_centavos:800,fases:[
