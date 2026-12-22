@@ -55,6 +55,18 @@ const ctx={content,state:{registros:{}},localToday:()=> '2026-11-29',esc:String,
   }};
 const sandbox={window:{FinancasGraficoMensal:{render:()=>'<div class="monthly-chart"></div>',apply(){}}},confirm:()=>true};
 vm.runInNewContext(source,sandbox);
+vm.runInNewContext(fs.readFileSync('app/ui/grafico-mensal.js','utf8'),sandbox);
+const renderSaldo=valores=>sandbox.window.FinancasPlanejamento.renderBalance({
+  inicial_centavos:100, renda_mensal_centavos:0,
+  primeiro_negativo:valores[1]<0?'2027-02':null,
+  meses:valores.map((saldo,i)=>({
+    mes:`2027-0${i+1}`,saldo_centavos:saldo,gasto_centavos:50
+  }))
+},null,ctx);
+assert.doesNotMatch(renderSaldo([50,0]),/negativo/i);
+assert.match(renderSaldo([50,-10]),/Primeiro mês no negativo: fevereiro de 2027/);
+assert.match(renderSaldo([50,-10]),/data-balance-month="2027-02"/);
+assert.doesNotMatch(renderSaldo([50,-10]),/data-month=/);
 const pausa=()=>new Promise(resolve=>setImmediate(resolve));
 
 (async()=>{

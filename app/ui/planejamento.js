@@ -104,16 +104,20 @@ window.FinancasPlanejamento = (() => {
   function renderBalance(saldo, parametros, formato, disabled='', base=false){
     const {esc,cents}=formato;
     const vencido=parametros&&!saldo;
+    const pontos=saldo?.meses.map(linha=>({
+      mes:linha.mes, rotulo:mesNome(linha.mes).slice(0,3), valores:[linha.saldo_centavos],
+      descricao:`${mesNome(linha.mes)} · ${cents(linha.saldo_centavos)}`
+    }));
     return `<section class="panel panel-pad plan-balance" aria-labelledby="plan-balance-title">
       <div class="section-head"><h2 id="plan-balance-title" tabindex="-1">Saldo projetado</h2>
         <button type="button" class="button" data-plan-balance ${disabled}>${saldo?'Editar saldo e renda':'Informar saldo e renda'}</button></div>
       ${saldo?`
-        <p class="plan-balance-status">${saldo.primeiro_negativo
-          ?`<strong class="amount-negative">Primeiro mês no negativo: ${esc(mesNome(saldo.primeiro_negativo))}</strong>`
-          :`<strong>Saldo não fica negativo até ${esc(mesNome(saldo.meses.at(-1).mes))}</strong>`}</p>
+        ${saldo.primeiro_negativo?`<p class="plan-balance-status"><strong class="amount-negative">Primeiro mês no negativo: ${esc(mesNome(saldo.primeiro_negativo))}</strong></p>`:''}
         <p class="muted">Saldo inicial de ${cents(saldo.inicial_centavos)} · Renda líquida estimada de ${cents(saldo.renda_mensal_centavos)} por mês.</p>
         ${saldo.meses.at(-1).parcial?'<p class="muted">Projeção parcial. Há gastos ou créditos com valor pessoal a confirmar.</p>':''}
-        ${base?'<details class="plan-compare"><summary>Ver os 12 meses</summary>':''}
+        ${window.FinancasGraficoMensal.render(pontos,{selecionado:pontos[0].mes,esc,controles:'balance-graph-value',saldo:true,desabilitado:!!disabled})}
+        <p class="horizon-chart-summary"><strong id="balance-graph-value" aria-live="polite">${esc(pontos[0].descricao)}</strong><span>Linha de referência: R$ 0</span></p>
+        ${base?'<details class="plan-compare"><summary>Ver tabela dos 12 meses</summary>':''}
         <div class="table-wrap"><table aria-label="Saldo projetado ao fim de cada mês">
           <thead><tr><th scope="col">Mês</th><th scope="col" class="numeric">Gasto previsto</th><th scope="col" class="numeric">Saldo ao fim do mês</th></tr></thead>
           <tbody>${saldo.meses.map(linha=>`<tr><th scope="row">${esc(mesNome(linha.mes))}</th>
@@ -122,6 +126,14 @@ window.FinancasPlanejamento = (() => {
         </table></div>${base?'</details>':''}`:
         `<p class="muted">${vencido?'Informe o saldo disponível no início do novo mês de referência.':'Informe quanto você tem disponível no início do período e quanto espera receber por mês.'}</p>`}
     </section>`;
+  }
+  function wireBalanceChart(root){
+    const botoes=root.querySelectorAll('[data-balance-month]');
+    const valor=root.querySelector('#balance-graph-value');
+    botoes.forEach(botao=>botao.addEventListener('click',()=>{
+      botoes.forEach(item=>item.setAttribute('aria-pressed',String(item===botao)));
+      valor.textContent=botao.getAttribute('aria-label');
+    }));
   }
   function semEfeito(){
     const keys=resultado?.sem_efeito||[];
@@ -192,7 +204,8 @@ window.FinancasPlanejamento = (() => {
     root.querySelector('[data-plan-measure]')?.addEventListener('change',e=>{
       medida=e.target.value;draw();root.querySelector('[data-plan-measure]').focus();
     });
-    root.querySelectorAll('.monthly-chart-month').forEach(button=>button.onclick=()=>{
+    wireBalanceChart(root);
+    root.querySelectorAll('.monthly-chart-month[data-month]').forEach(button=>button.onclick=()=>{
       mesAberto=button.dataset.month;todos=false;draw();
       root.querySelector(`.monthly-chart-month[data-month="${mesAberto}"]`).focus();
     });
@@ -496,6 +509,7 @@ window.FinancasPlanejamento = (() => {
   }
   return {
     renderBalance,
+    wireBalanceChart,
     render(value){ctx=value;ativo=true;listAndDraw()},
     deactivate(){ativo=false;comparar=false;versao++;versaoSimulacao++;simulando=false},
     reset

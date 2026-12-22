@@ -629,6 +629,7 @@
 
     window.FinancasGraficoMensal.apply(content);
     $('[data-plan-balance]',content)?.addEventListener('click',openBaseBalance);
+    if(state.saldo_base)window.FinancasPlanejamento.wireBalanceChart(content);
     const details=$('.overview-filter-details',content);
     details.addEventListener('toggle',()=>{if(details.isConnected)overviewFiltersOpen=details.open});
     details.addEventListener('keydown',event=>{
