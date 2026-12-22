@@ -11,6 +11,7 @@ from unittest import mock
 
 from app_bridge import consultar, planejamento, preparar
 from nucleo import Base, restaurar
+from planejamento_normalizacao import validar_cenario
 
 
 class PlanejamentoTest(unittest.TestCase):
@@ -281,6 +282,26 @@ class PlanejamentoTest(unittest.TestCase):
         self.assertEqual(sum(m['diferenca']['cartao_integral'] for m in resultado['meses']), 15001)
         self.assertEqual({i['meio'] for m in resultado['meses'] for i in m['itens']
                           if i['descricao'] == 'Compra dividida'}, {'cartao'})
+
+    def test_metadados_opcionais_de_aula_sao_persistidos_e_validados(self):
+        aula = {'professor': ' Sérgio ', 'quantidade': 8, 'unitario': 7000, 'pacote': True}
+        cenario = {'nome': 'Aulas', 'inicio': self.mes(self.proximo_mes), 'alteracoes': [], 'adicoes': [
+            {'descricao': 'Aulas de Sérgio', 'tipo': 'pontual', 'data': self.proximo_mes.isoformat(),
+             'integral': 56000, 'pessoal': 56000, 'aula': aula}]}
+        normalizado = validar_cenario(cenario)
+        self.assertEqual(normalizado['adicoes'][0]['aula'],
+                         {'professor': 'Sérgio', 'quantidade': 8, 'unitario': 7000, 'pacote': True})
+        planejamento(self.b, {'acao': 'salvar', 'cenario': cenario})
+        self.assertEqual(planejamento(self.b, {'acao': 'listar'})['cenarios'][0]['adicoes'][0]['aula'],
+                         normalizado['adicoes'][0]['aula'])
+        for invalid in (
+            dict(aula, professor='  '), dict(aula, quantidade=True), dict(aula, quantidade=0),
+            dict(aula, unitario=0), dict(aula, unitario=6001), dict(aula, pacote=1), dict(aula, extra=True),
+        ):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                validar_cenario({**cenario, 'adicoes': [{**cenario['adicoes'][0], 'aula': invalid}]})
+        with self.assertRaises(ValueError):
+            validar_cenario({**cenario, 'adicoes': [{**cenario['adicoes'][0], 'tipo': 'fatura'}]})
 
     def test_parte_desconhecida_nao_vira_zero_ou_valor_inventado(self):
         compromisso = self.compromisso('Parte desconhecida', 9000, None)

@@ -71,6 +71,18 @@ def _normalizar_adicao(adicao):
         "integral": integral,
         "pessoal": pessoal,
     }
+    if "aula" in adicao:
+        aula = adicao["aula"]
+        exigir(tipo == "pontual" and isinstance(aula, dict), "aula só se aplica a uma adição pontual")
+        exigir(set(aula) == {"professor", "quantidade", "unitario", "pacote"}, "Dados da aula inválidos")
+        exigir(type(aula["quantidade"]) is int and aula["quantidade"] > 0, "quantidade de aulas inválida")
+        exigir(type(aula["unitario"]) is int and aula["unitario"] > 0, "valor por aula inválido")
+        exigir(type(aula["pacote"]) is bool, "pacote deve ser booleano")
+        exigir(
+            integral == pessoal == aula["quantidade"] * aula["unitario"] <= 2**53 - 1,
+            "Confira o custo das aulas",
+        )
+        resultado["aula"] = dict(aula, professor=_texto(aula["professor"], "professor"))
 
     meio_padrao = "direto" if tipo == "pontual" else "cartao"
     meio = adicao.get("meio", meio_padrao)

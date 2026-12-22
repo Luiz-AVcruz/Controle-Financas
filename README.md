@@ -32,6 +32,8 @@ A **Visão geral** tem uma projeção de saldo própria para os próximos 12 mes
 
 O valor integral mostra quanto seria cobrado e o custo pessoal mostra quanto cabe a você. A coluna de cartão soma as cobranças identificadas como cartão, incluindo extras no mês do vencimento. Os comparativos indicam quando falta confirmar algum valor.
 
+Em **Simular aulas**, informe por mês o número de avulsas e de pacotes que pretende comprar de cada professor com reposição manual. Um pacote de dez aulas com duas de bônus entra como **1 pacote**. O valor inteiro entra no mês do pagamento. Use **Repetir primeiro mês nos demais** para testar uma rotina e ajuste os meses que forem diferentes. A tabela mostra o custo das aulas, os gastos pessoais conhecidos e, se houver saldo inicial e renda configurados, quanto sobra ao fim de cada mês. **Aplicar à simulação** atualiza apenas o cenário. A agenda, os créditos reais e os gráficos da visão geral permanecem iguais.
+
 Salve cenários com nome para voltar a eles depois. Cada base guarda os próprios cenários, incluídos nos backups. Ao reabrir um cenário, o app refaz a comparação com as previsões atuais.
 
 ## Renda e destinação

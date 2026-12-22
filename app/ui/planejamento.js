@@ -76,6 +76,7 @@ window.FinancasPlanejamento = (() => {
           <button type="button" class="button quiet" data-plan-scenarios ${disabled}>Cenários</button>
           <button type="button" class="button quiet" data-plan-comparison aria-pressed="${comparar}" ${disabled}>Comparar mudanças</button>
           <button type="button" class="button" data-plan-manage ${disabled}>Alterar previsões</button>
+          ${lessonRates().length ? `<button type="button" class="button" data-plan-lessons ${disabled}>Simular aulas</button>` : ''}
           <button type="button" class="button primary" data-plan-add ${disabled}>Simular gasto</button>
         </div>
       </header>
@@ -109,6 +110,7 @@ window.FinancasPlanejamento = (() => {
     const bind = (selector, handler) => root.querySelector(selector)?.addEventListener('click', handler);
     bind('[data-plan-retry]', listAndDraw);
     bind('[data-plan-scenarios]', openScenarios);
+    bind('[data-plan-lessons]', openLessons);
     bind('[data-plan-add]', () => openAddition());
     bind('[data-plan-balance]', openBalance);
     bind('[data-plan-manage]', () => openManage());
@@ -410,9 +412,119 @@ window.FinancasPlanejamento = (() => {
     acao.onchange();
     acao.focus();
   }
+  function lessonRates() {
+    const rates = [];
+    for (const p of ctx.state?.aulas?.professores || []) {
+      if (p.plano_edicao?.modo !== 'pontual_manual') continue;
+      const d = ctx.state.registros[p.id].dados;
+      if (d.valor_aula_centavos > 0)
+        rates.push({
+          professor: p.id,
+          nome: p.professor,
+          pacote: false,
+          unitario: d.valor_aula_centavos,
+          creditos: 1,
+        });
+      if (d.valor_pacote_centavos > 0 && d.total_aulas > 0)
+        rates.push({
+          professor: p.id,
+          nome: p.professor,
+          pacote: true,
+          unitario: d.valor_pacote_centavos,
+          creditos: d.total_aulas,
+        });
+    }
+    return rates;
+  }
+
+  function openLessons() {
+    const rates = lessonRates();
+    const months = resultado.meses;
+    const saldo = resultado.saldo_projetado;
+    const matches = (a, rate) => a.aula?.professor === rate.professor && a.aula.pacote === rate.pacote;
+    const previous = months.map((m) =>
+      rates.map((rate) => cenario.adicoes.find((a) => a.data.slice(0, 7) === m.mes && matches(a, rate))),
+    );
+    const changedPrice = previous.some((row) =>
+      row.some((a, j) => a && a.aula.unitario !== rates[j].unitario),
+    );
+    const heading = (r) => r.nome + (r.pacote ? ' · pacote de ' + r.creditos : ' · avulsa');
+    const dialog = showDialog(
+      'lessons',
+      'Simular aulas',
+      `
+      <div class="span-2">
+        <p>Informe quantas avulsas ou pacotes pagaria por mês. Cada pacote inclui o bônus e é pago de uma vez.</p>
+        ${changedPrice ? '<p class="plan-error">Os preços mudaram. Ao aplicar, as aulas deste período serão recalculadas pelos preços atuais.</p>' : ''}
+        <p class="muted">${saldo ? 'O saldo acumula o que sobra após os gastos pessoais conhecidos.' : 'Para ver quanto sobra, use Informar saldo e renda no Planejamento.'} A simulação não altera os créditos reais.</p>
+        <div class="inline-actions"><button type="button" class="table-action" data-lessons-copy>Repetir primeiro mês nos demais</button>
+        <button type="button" class="table-action" data-lessons-clear>Zerar quantidades</button></div>
+      </div>
+      <div class="span-2 table-wrap plan-lessons"><table>
+      <thead><tr><th scope="col">Mês</th>${rates.map((r) => `<th scope="col">${esc(r.nome)}<br>${r.pacote ? 'Pacote de ' + r.creditos : 'Avulsa'}<br>${ctx.cents(r.unitario)}</th>`).join('')}
+      <th class="numeric" scope="col">Custo das aulas</th><th class="numeric" scope="col">Gasto total</th><th class="numeric" scope="col">Saldo final</th></tr></thead>
+      <tbody>${months
+        .map(
+          (m, i) => `<tr><th scope="row">${esc(mesNome(m.mes).replace(' de ', ' '))}</th>
+      ${rates.map((r, j) => `<td><input type="number" min="0" step="1" max="${Math.floor(Number.MAX_SAFE_INTEGER / r.unitario)}" placeholder="0" value="${previous[i][j]?.aula.quantidade || ''}" aria-label="${esc(heading(r) + ' em ' + mesNome(m.mes))}"></td>`).join('')}
+      <td class="numeric money"></td><td class="numeric money"></td><td class="numeric money"></td></tr>`,
+        )
+        .join('')}</tbody></table></div>
+      <div class="span-2" role="status" data-lessons-summary></div>`,
+      'Aplicar à simulação',
+    );
+    const table = dialog.querySelector('table');
+    const rows = [...table.tBodies[0].rows];
+    function update() {
+      const quantities = rows.map((row) =>
+        [...row.querySelectorAll('input')].map((input) => Number(input.value)),
+      );
+      const preview = calculos.lessonPlan(months, saldo, rates, previous, quantities);
+      rows.forEach((row, i) => {
+        const { cost, total, balance } = preview[i];
+        const cells = row.cells;
+        cells[rates.length + 1].textContent = ctx.cents(cost);
+        cells[rates.length + 2].textContent = ctx.cents(total);
+        const last = cells[rates.length + 3];
+        last.textContent = saldo ? ctx.cents(balance) : '—';
+        last.classList.toggle('amount-negative', balance < 0);
+      });
+      const credits = preview.reduce((sum, m) => sum + m.credits, 0);
+      dialog.querySelector('[data-lessons-summary]').textContent =
+        `${credits} aulas em 12 meses · ${ctx.cents(preview.reduce((sum, m) => sum + m.cost, 0))} em aulas`;
+      return preview;
+    }
+    table.oninput = update;
+    dialog.querySelector('[data-lessons-clear]').onclick = () => {
+      table.querySelectorAll('input').forEach((input) => (input.value = ''));
+      update();
+    };
+    dialog.querySelector('[data-lessons-copy]').onclick = () => {
+      const first = rows[0].querySelectorAll('input');
+      rows
+        .slice(1)
+        .forEach((row) =>
+          row.querySelectorAll('input').forEach((input, j) => (input.value = first[j].value)),
+        );
+      update();
+    };
+    dialog.lessonAdditions = () => {
+      const replaced = new Set(previous.flat());
+      return [...cenario.adicoes.filter((a) => !replaced.has(a)), ...update().flatMap((m) => m.items)];
+    };
+    update();
+    table.querySelector('input').focus();
+  }
+
   function openAddition(index = null) {
     if (ocupadoAgora()) return;
     const existing = index === null ? null : cenario.adicoes[index];
+    if (
+      existing?.aula &&
+      resultado.meses.some((m) => m.mes === existing.data.slice(0, 7)) &&
+      lessonRates().some((r) => r.professor === existing.aula.professor && r.pacote === existing.aula.pacote)
+    )
+      return openLessons();
     const firstDay = `${cenario.inicio}-01`;
     const date = mesAberto === hojeMes() ? ctx.localToday() : `${mesAberto || cenario.inicio}-01`;
     const dialog = showDialog(
@@ -516,7 +628,8 @@ window.FinancasPlanejamento = (() => {
       }
 
       const next = copiar(cenario);
-      if (mode === 'balance') {
+      if (mode === 'lessons') next.adicoes = dialog.lessonAdditions();
+      else if (mode === 'balance') {
         next.inicio = fd.get('inicio');
         next.saldo = {
           mes: next.inicio,

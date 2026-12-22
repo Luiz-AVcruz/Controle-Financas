@@ -102,3 +102,24 @@ const pausa=()=>new Promise(resolve=>setImmediate(resolve));
   assert.equal(attempts,3);
   console.log('Planejamento UI: cenário inválido oferece escape, foco e nova simulação: aprovado');
 })().catch(error=>{console.error(error);process.exitCode=1});
+
+const {lessonPlan}=sandbox.window.FinancasPlanejamentoCalculos;
+const rates=[
+  {professor:'prof1',nome:'Curso A',pacote:false,unitario:7000,creditos:1},
+  {professor:'prof1',nome:'Curso A',pacote:true,unitario:56000,creditos:10},
+  {professor:'prof2',nome:'Curso B',pacote:false,unitario:5500,creditos:1},
+];
+const period=meses.slice(0,2);
+const projected={meses:[{saldo_centavos:70000},{saldo_centavos:90000}]};
+const lessons=lessonPlan(period,projected,rates,[[],[]],[[0,1,2],[3,0,0]]);
+assert.equal(lessons[0].cost,67000);
+assert.equal(lessons[0].credits,12);
+assert.equal(lessons[0].total,71000);
+assert.equal(lessons[0].balance,3000);
+assert.equal(lessons[1].balance,2000);
+assert.equal(lessons[0].items.length,2);
+assert.equal(lessons[0].items[0].aula.quantidade,1);
+const edited=lessonPlan(period,projected,rates,[[null,lessons[0].items[0]],[]],[[0,1,0],[0,0,0]]);
+assert.equal(edited[0].balance,70000);
+assert.equal(edited[1].balance,90000);
+assert.equal(lessonPlan(period,null,rates,[[],[]],[[0,0,0],[0,0,0]])[0].balance,null);

@@ -301,7 +301,7 @@ td.numeric,th.numeric {text-align:right;font-variant-numeric:tabular-nums}
 .plan-page {display:grid;gap:20px;min-width:0}
 .plan-balance .section-head {margin:0 0 10px;align-items:center;flex-wrap:wrap}
 .plan-balance h2 {margin:0}
-.plan-balance .amount-negative {color:var(--red)}
+.plan-balance .amount-negative,.plan-lessons .amount-negative {color:var(--red)}
 .plan-balance .monthly-chart-series.negative>.monthly-chart-value {background:var(--red)}
 .plan-balance-status {margin:8px 0 4px;font-size:16px}
 .month-spread + .plan-balance {margin-top:18px}
@@ -670,3 +670,11 @@ td.numeric,th.numeric {text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:1260px){.event-table :is(td,th):nth-child(8){display:none}}
 @media(max-width:860px){.event-table td:last-child{min-width:80px}}
 #month-statement>.sub-text {margin:6px 0 12px}
+
+.plan-dialog[data-mode="lessons"] {width:min(920px,calc(100vw - 24px))}
+.plan-lessons {max-height:clamp(180px,calc(90vh - 285px),530px);overflow:auto;scroll-padding-top:64px}
+.plan-lessons thead th {position:sticky;top:0;z-index:1}
+.plan-lessons :is(th,td) {padding:5px 8px}
+.plan-lessons input {width:68px;padding:6px;border:1px solid var(--line-input);border-radius:var(--radius);color:var(--text);background:var(--surface-input);text-align:right}
+.plan-lessons tbody tr:focus-within {background:var(--selected)}
+.plan-dialog[data-mode="lessons"] .inline-actions {margin-top:10px}

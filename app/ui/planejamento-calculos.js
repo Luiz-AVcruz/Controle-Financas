@@ -27,5 +27,52 @@ window.FinancasPlanejamentoCalculos = (() => {
   function configure(state) {
     ({ ctx, medida, cenario } = state);
   }
-  return { configure, medidas, measure, changeAmount, editable, changedFor, itemMetric, relevant, known };
+  function lessonPlan(months, saldo, rates, previous, quantities) {
+    let difference = 0;
+    return months.map((month, i) => {
+      const items = [];
+      let cost = 0,
+        credits = 0;
+      rates.forEach(({ professor, nome, pacote, unitario, creditos }, j) => {
+        const quantidade = quantities[i][j];
+        if (!Number.isSafeInteger(quantidade) || quantidade <= 0) return;
+        const amount = quantidade * unitario;
+        cost += amount;
+        credits += quantidade * creditos;
+        items.push({
+          tipo: 'pontual',
+          data: month.mes + '-01',
+          descricao:
+            nome +
+            ' · ' +
+            quantidade +
+            (pacote ? ' × pacote de ' + creditos : quantidade === 1 ? ' aula' : ' aulas'),
+          integral: amount,
+          pessoal: amount,
+          aula: { professor, pacote, unitario, quantidade },
+        });
+      });
+      const delta = cost - previous[i].reduce((sum, a) => sum + (a?.pessoal || 0), 0);
+      difference += delta;
+      return {
+        items,
+        credits,
+        cost,
+        total: month.simulado.pessoal + delta,
+        balance: saldo ? saldo.meses[i].saldo_centavos - difference : null,
+      };
+    });
+  }
+  return {
+    lessonPlan,
+    configure,
+    medidas,
+    measure,
+    changeAmount,
+    editable,
+    changedFor,
+    itemMetric,
+    relevant,
+    known,
+  };
 })();
