@@ -141,16 +141,19 @@ window.FinancasPlanejamentoApresentacao = (() => {
           ? `
         ${saldo.primeiro_negativo ? `<p class="plan-balance-status"><strong class="amount-negative">Primeiro mês no negativo: ${esc(mesNome(saldo.primeiro_negativo))}</strong></p>` : ''}
         <p class="muted">Saldo inicial de ${cents(saldo.inicial_centavos)} · Renda líquida estimada de ${cents(saldo.renda_mensal_centavos)} por mês.</p>
-        ${saldo.meses.at(-1).parcial ? '<p class="muted">Projeção parcial. Há gastos ou créditos com valor pessoal a confirmar.</p>' : ''}
+        <p class="muted">A projeção desconta os gastos integrais. Acertos entram na data da baixa. Os anteriores ao período devem estar no saldo inicial.</p>
+        ${saldo.meses.at(-1).parcial ? '<p class="muted">Projeção parcial. Há valores ou rateios a confirmar.</p>' : ''}
         ${window.FinancasGraficoMensal.render(pontos, { selecionado: pontos[0].mes, esc, controles: 'balance-graph-value', saldo: true, desabilitado: !!disabled })}
         <p class="horizon-chart-summary"><strong id="balance-graph-value" aria-live="polite">${esc(pontos[0].descricao)}</strong><span>Linha de referência: R$ 0</span></p>
         ${base ? '<details class="plan-compare"><summary>Ver tabela dos 12 meses</summary>' : ''}
         <div class="table-wrap"><table aria-label="Saldo projetado ao fim de cada mês">
-          <thead><tr><th scope="col">Mês</th><th scope="col" class="numeric">Gasto previsto</th><th scope="col" class="numeric">Saldo ao fim do mês</th></tr></thead>
+          <thead><tr><th scope="col">Mês</th><th scope="col" class="numeric">Gastos integrais</th><th scope="col" class="numeric">Acertos recebidos</th><th scope="col" class="numeric">Acertos pagos</th><th scope="col" class="numeric">Saldo ao fim do mês</th></tr></thead>
           <tbody>${saldo.meses
             .map(
               (linha) => `<tr><th scope="row">${esc(mesNome(linha.mes))}</th>
             <td class="numeric money">${cents(linha.gasto_centavos)}</td>
+            <td class="numeric money">${cents(linha.recebido_centavos)}</td>
+            <td class="numeric money">${cents(linha.pago_centavos)}</td>
             <td class="numeric money ${linha.saldo_centavos < 0 ? 'amount-negative' : ''}">${cents(linha.saldo_centavos)}</td></tr>`,
             )
             .join('')}</tbody>

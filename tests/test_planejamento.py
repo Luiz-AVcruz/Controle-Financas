@@ -58,7 +58,7 @@ class PlanejamentoTest(unittest.TestCase):
     def simular(self, cenario):
         return planejamento(self.b, {'acao': 'simular', 'cenario': cenario})
 
-    def test_saldo_mensal_usa_custo_pessoal_e_identifica_primeiro_negativo(self):
+    def test_saldo_mensal_usa_custo_integral_e_identifica_primeiro_negativo(self):
         self.compromisso(valor=15000, pessoal=10000)
         inicio = self.mes(self.proximo_mes)
         trimestre = [self.mes(self.somar_mes(self.proximo_mes, i)) for i in range(3)]
@@ -66,13 +66,52 @@ class PlanejamentoTest(unittest.TestCase):
             mes=inicio, inicial_centavos=12000, renda_mensal_centavos=4000))
         anterior = self.hash_financeiro()
         resultado = self.simular(cenario)['saldo_projetado']
-        self.assertEqual([m['saldo_centavos'] for m in resultado['meses'][:3]], [6000, 0, -6000])
-        self.assertEqual(resultado['primeiro_negativo'], trimestre[2])
-        self.assertEqual(resultado['meses'][0]['gasto_centavos'], 10000)
+        self.assertEqual([m['saldo_centavos'] for m in resultado['meses'][:3]], [1000, -10000, -21000])
+        self.assertEqual(resultado['primeiro_negativo'], trimestre[1])
+        self.assertEqual(resultado['meses'][0]['gasto_centavos'], 15000)
         self.assertIsNone(self.simular(dict(cenario, inicio=trimestre[1]))['saldo_projetado'])
         salvo = planejamento(self.b, dict(acao='salvar', cenario=cenario))['cenario']
         self.assertEqual(salvo['saldo'], cenario['saldo'])
         self.assertEqual(self.hash_financeiro(), anterior)
+
+    def test_estorno_abatido_na_fatura_anterior_so_reduz_o_caixa_uma_vez(self):
+        from planejamento_calculo import _estornos_antecipados
+
+        rs = {
+            'f': dict(tipo='fatura', dados=dict(total_centavos=10000, vencimento='2026-12-09',
+                                               componentes=[dict(registro='compra')])),
+            'p': dict(tipo='pagamento', dados=dict(fatura='f', valor_centavos=9000, moeda='BRL')),
+            'a': dict(tipo='ajuste', dados=dict(natureza='estorno', cobranca='compra',
+                                               valor_centavos=-1000, vencimento='2027-01-09',
+                                               moeda='BRL', evidencia='documentada')),
+            'pend': dict(tipo='pendencia', dados=dict(resolvida=True)),
+        }
+        self.assertEqual(_estornos_antecipados(rs), {})
+        rs['pend']['dados'].update(classe='conciliacao', registro='f')
+        self.assertEqual(_estornos_antecipados(rs), {'2026-12': -1000, '2027-01': 1000})
+        rs['p']['dados']['valor_centavos'] = 9001
+        self.assertEqual(_estornos_antecipados(rs), {})
+
+    def test_saldo_considera_so_baixas_efetivas_do_periodo(self):
+        inicio = self.data()[:7]
+        saldo = dict(mes=inicio, inicial_centavos=10000, renda_mensal_centavos=0)
+        planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        for sentido, valor in [('a_receber', 3000), ('a_pagar', 800)]:
+            pedido = dict(operacao='criar_acerto', descricao='Acerto', pessoa='Colega',
+                          valor_centavos=5000, sentido=sentido)
+            lote = preparar(self.b, pedido)['lote']
+            self.b.aplicar(lote)
+            alvo = next(r['id'] for r in lote['registros'] if r['tipo'] == 'acerto')
+            baixa = dict(operacao='liquidar', id=alvo, versao=1, valor_centavos=valor,
+                         data=self.data(), motivo='Parcial')
+            self.b.aplicar(preparar(self.b, baixa)['lote'])
+        meses = consultar(self.b, inicio)['saldo_base']['projecao']['meses']
+        self.assertEqual(meses[0]['recebido_centavos'], 3000)
+        self.assertEqual(meses[0]['pago_centavos'], 800)
+        self.assertEqual([m['saldo_centavos'] for m in meses], [12200] * 12)
+        futuro = self.mes(self.proximo_mes)
+        cenario = dict(nome='Futuro', inicio=futuro, saldo=dict(saldo, mes=futuro))
+        self.assertEqual(self.simular(cenario)['saldo_projetado']['meses'][0]['saldo_centavos'], 10000)
 
     def test_saldo_da_visao_geral_fica_separado_de_novos_gastos_simulados(self):
         self.compromisso(valor=15000, pessoal=10000)
@@ -87,7 +126,7 @@ class PlanejamentoTest(unittest.TestCase):
         self.assertEqual(hipotese['saldo_projetado']['primeiro_negativo'], inicio)
         atual = consultar(self.b, inicio)['saldo_base']
         self.assertEqual(atual, padrao)
-        self.assertEqual(atual['projecao']['meses'][0]['saldo_centavos'], 10000)
+        self.assertEqual(atual['projecao']['meses'][0]['saldo_centavos'], 5000)
 
     def test_saldo_base_invalido_nao_bloqueia_consulta_e_e_preservado_ao_reconfigurar(self):
         arquivo = self.b.db.with_name('saldo-base.json')

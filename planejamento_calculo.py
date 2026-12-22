@@ -246,6 +246,54 @@ def _diferenca(atual, simulado):
     }
 
 
+def _estornos_antecipados(rs):
+    """Desloca no caixa apenas abatimentos conciliados que fecham o pagamento da fatura."""
+    pagamentos = {}
+    incompletas = set()
+    conciliadas = set()
+    estornos = []
+    for registro in rs.values():
+        tipo, x = registro["tipo"], registro["dados"]
+        if x.get("anulado"):
+            continue
+        if tipo == "pagamento":
+            chave = x["fatura"]
+            if x["moeda"] != "BRL" or x["valor_centavos"] is None:
+                incompletas.add(chave)
+                continue
+            pagamentos[chave] = pagamentos.get(chave, 0) + x["valor_centavos"]
+        elif tipo == "pendencia" and x.get("classe") == "conciliacao" and x["resolvida"]:
+            conciliadas.add(x.get("registro"))
+        elif (
+            tipo == "ajuste"
+            and x["natureza"] == "estorno"
+            and x.get("cobranca")
+            and x.get("vencimento")
+            and x["moeda"] == "BRL"
+            and x["evidencia"] == "documentada"
+            and (x.get("valor_centavos") or 0) < 0
+        ):
+            estornos.append(x)
+
+    ajuste = {}
+    for chave in (pagamentos.keys() & conciliadas) - incompletas:
+        fatura = rs[chave]["dados"]
+        diferenca = fatura["total_centavos"] - pagamentos[chave]
+        if diferenca <= 0:
+            continue
+        ids = {c.get("registro") for c in fatura["componentes"]}
+        vencimento = fatura["vencimento"]
+        creditos = [x for x in estornos if x["cobranca"] in ids and x["vencimento"] > vencimento]
+        if sum(x["valor_centavos"] for x in creditos) != -diferenca:
+            continue
+        mes = vencimento[:7]
+        ajuste[mes] = ajuste.get(mes, 0) - diferenca
+        for credito in creditos:
+            mes = credito["vencimento"][:7]
+            ajuste[mes] = ajuste.get(mes, 0) - credito["valor_centavos"]
+    return ajuste
+
+
 def simular(b, cenario, *, estado=None, relatorios=None):
     """Compara fatos e previsões da base com cenário, sem escrever nela.
 
@@ -371,13 +419,30 @@ def simular(b, cenario, *, estado=None, relatorios=None):
     saldo = cenario.get("saldo")
     projecao_saldo = None
     if saldo and saldo["mes"] == inicio:
+        ajustes = _estornos_antecipados(rs)
+        recebidos = {}
+        pagos = {}
+        for registro in rs.values():
+            movimento = registro["dados"]
+            if registro["tipo"] != "liquidacao_acerto" or movimento.get("anulado"):
+                continue
+            acerto = rs[movimento["acerto"]]["dados"]
+            if acerto.get("anulado"):
+                continue
+            mes = movimento["data"][:7]
+            totais = recebidos if acerto["sentido"] == "a_receber" else pagos
+            totais[mes] = totais.get(mes, 0) + movimento["valor_centavos"]
+
         acumulado = saldo["inicial_centavos"]
         primeiro_negativo = None
         parcial = False
         linhas_saldo = []
         for grupo in resultado_meses:
             custo = grupo["simulado"]
-            acumulado += saldo["renda_mensal_centavos"] - custo["pessoal"]
+            recebido = recebidos.get(grupo["mes"], 0)
+            pago = pagos.get(grupo["mes"], 0)
+            gasto = custo["integral"] + ajustes.get(grupo["mes"], 0)
+            acumulado += saldo["renda_mensal_centavos"] + recebido - pago - gasto
             exigir(abs(acumulado) <= 2**53 - 1, "Saldo projetado fora do limite")
             if acumulado < 0 and primeiro_negativo is None:
                 primeiro_negativo = grupo["mes"]
@@ -386,7 +451,9 @@ def simular(b, cenario, *, estado=None, relatorios=None):
                 dict(
                     mes=grupo["mes"],
                     saldo_centavos=acumulado,
-                    gasto_centavos=custo["pessoal"],
+                    gasto_centavos=gasto,
+                    recebido_centavos=recebido,
+                    pago_centavos=pago,
                     parcial=parcial,
                 )
             )

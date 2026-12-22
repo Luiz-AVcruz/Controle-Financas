@@ -372,7 +372,7 @@ window.FinancasPlanejamento = (() => {
           'text',
           'required inputmode="decimal"',
         ) +
-        '<p class="muted span-2">Informe 0 se espera passar o período sem renda. Use o saldo antes dos gastos do primeiro mês. Acertos e aportes ficam fora da projeção.</p>',
+        '<p class="muted span-2">Use o saldo no início do primeiro dia do mês, já com os acertos anteriores. Informe 0 se estiver sem renda. A projeção desconta gastos integrais e considera acertos liquidados no período. Aportes ficam de fora.</p>',
       'Calcular saldo',
     );
     const form = dialog.querySelector('form');
@@ -456,7 +456,7 @@ window.FinancasPlanejamento = (() => {
       <div class="span-2">
         <p>Informe quantas avulsas ou pacotes pagaria por mês. Cada pacote inclui o bônus e é pago de uma vez.</p>
         ${changedPrice ? '<p class="plan-error">Os preços mudaram. Ao aplicar, as aulas deste período serão recalculadas pelos preços atuais.</p>' : ''}
-        <p class="muted">${saldo ? 'O saldo acumula o que sobra após os gastos pessoais conhecidos.' : 'Para ver quanto sobra, use Informar saldo e renda no Planejamento.'} A simulação não altera os créditos reais.</p>
+        <p class="muted">${saldo ? 'O saldo considera gastos integrais e acertos liquidados.' : 'Para ver quanto sobra, use Informar saldo e renda no Planejamento.'} A simulação não altera os créditos reais.</p>
         <div class="inline-actions"><button type="button" class="table-action" data-lessons-copy>Repetir primeiro mês nos demais</button>
         <button type="button" class="table-action" data-lessons-clear>Zerar quantidades</button></div>
       </div>

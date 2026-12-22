@@ -66,7 +66,7 @@ const renderSaldo=valores=>sandbox.window.FinancasPlanejamento.renderBalance({
   inicial_centavos:100, renda_mensal_centavos:0,
   primeiro_negativo:valores[1]<0?'2027-02':null,
   meses:valores.map((saldo,i)=>({
-    mes:`2027-0${i+1}`,saldo_centavos:saldo,gasto_centavos:50
+    mes:`2027-0${i+1}`,saldo_centavos:saldo,gasto_centavos:50,recebido_centavos:25,pago_centavos:10
   }))
 },null,ctx);
 const aviso='Arquivo de saldo-base inválido; informe saldo e renda para reconfigurar.';
@@ -74,6 +74,10 @@ const renderComAviso=sandbox.window.FinancasPlanejamento.renderBalance(null,null
 assert.match(renderComAviso,/Arquivo de saldo-base inválido/);
 assert.match(renderComAviso,/data-plan-balance/);
 assert.doesNotMatch(renderSaldo([50,0]),/negativo/i);
+assert.match(renderSaldo([50,0]),/Gastos integrais/);
+assert.match(renderSaldo([50,0]),/Acertos recebidos/);
+assert.match(renderSaldo([50,0]),/Acertos pagos/);
+assert.match(renderSaldo([50,0]),/<td class="numeric money">25<\/td>/);
 assert.match(renderSaldo([50,-10]),/Primeiro mês no negativo: fevereiro de 2027/);
 assert.match(renderSaldo([50,-10]),/data-balance-month="2027-02"/);
 assert.doesNotMatch(renderSaldo([50,-10]),/data-month=/);
