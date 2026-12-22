@@ -18,6 +18,7 @@ state.aulas.previsoes.push({aulas:'r',data:'2026-11-25',valor_centavos:32100},{a
 state.registros.cobranca={tipo:'cobranca',dados:{valor_centavos:56000}};state.registros.mov={tipo:'movimento_aulas',dados:{aulas:'r',data:'2026-11-10',quantidade:10,natureza:'credito',precisao:'confirmado',cobranca:'cobranca'}};
 const ctx={state,mes:'2026-11',content,prepare:async p=>{result=p},cents:v=>String(v),esc:x=>String(x??''),dateLabel:x=>x,parseMoney:x=>Number(String(x).replace(',','.'))*100,setNotice:e=>{throw Error(e)}};
 (async()=>{sandbox.window.FinancasAulas.render(ctx);assert.match(content.innerHTML,/Calendário de serviços/);assert.match(content.innerHTML,/Sérgio/);assert.match(content.innerHTML,/Prevista · conferir/);assert.match(content.innerHTML,/56000/);assert.match(content.innerHTML,/Realizadas no mês<\/span><b>1<\/b>/);assert.match(content.innerHTML,/Custo previsto no mês<\/span><b>32100<\/b>/);assert.match(content.innerHTML,/Pagamento: 56000/);assert.equal(state.aulas.professores[0].saldo_real,6);
+assert.match(content.innerHTML,/datetime="2026-11-18"/);assert.match(content.innerHTML,/aria-label="[^\"]*2026-11-18[^\"]*Sérgio[^\"]*Prevista/);assert.match(content.innerHTML,/class="lesson-agenda" role="region"/);
 assert.match(content.innerHTML,/Reposição ou aula extra/);
 assert(content.innerHTML.indexOf('class="lesson-calendar"')<content.innerHTML.indexOf('Professores e créditos'));
 assert.match(content.innerHTML,/id="new-service-session" hidden disabled/);
@@ -48,17 +49,49 @@ console.log('Calendário: presença, reposição, contagens filtradas e revisão
 // O cartão de Compromissos deve usar o saldo calculado pelo calendário,
 // e rotular o pagamento histórico sem insinuar que ele é o mais recente.
 const app=fs.readFileSync('app/ui/app.js','utf8');
-const commitmentSource=app.slice(app.indexOf('function renderCommitments()'),app.indexOf('let settlementScope='));
+const commitmentSource=app.slice(app.indexOf('function commitmentPhase('),app.indexOf('function savedPeople('));
 let opened=0,click;
-const commitment={state:{aulas:{professores:[{id:'r',saldo_real:4,precisao:'confirmado',dias_semana:[2],proximo_pagamento:{valor_centavos:56000,data:'2026-12-30'}}]}},content:{innerHTML:'',querySelectorAll:()=>[{addEventListener:(ev,cb)=>{if(ev==='click')click=cb}}]},allRecords:()=>[{id:'r',tipo:'aulas',dados:{professor:'Sérgio',saldo_aulas:6,precisao:'confirmado',data:'2026-11-15',frequencia_semanal:1,pagamento_centavos:75000,pagamento_data:'2026-09-10'}}],getMonths:()=>[],cardTitle:()=>'',esc:String,cents:String,dateLabel:String,monthLabel:String,provenance:()=>'',wireEdits:()=>{},showLessons:()=>{opened++}};
-vm.runInNewContext(commitmentSource+'\nrenderCommitments();',commitment);
+const commitment={state:{aulas:{professores:[{id:'r',saldo_real:4,precisao:'confirmado',dias_semana:[2],proximo_pagamento:{valor_centavos:56000,data:'2026-12-30'}}]}},monthInput:{value:'2026-11'},content:{innerHTML:'',querySelectorAll:()=>[{addEventListener:(ev,cb)=>{if(ev==='click')click=cb}}]},allRecords:()=>[{id:'r',tipo:'aulas',dados:{professor:'Sérgio',saldo_aulas:6,precisao:'confirmado',data:'2026-11-15',frequencia_semanal:1,pagamento_centavos:75000,pagamento_data:'2026-09-10'}}],getMonths:()=>[],cardTitle:()=>'',esc:String,cents:String,dateLabel:String,monthLabel:String,provenance:()=>'',wireEdits:()=>{},showLessons:()=>{opened++}};
+const commitmentVm=vm.createContext(commitment);
+vm.runInContext(commitmentSource+'\nrenderCommitments();',commitmentVm);
 assert.match(commitment.content.innerHTML,/Créditos atuais<\/span><b>4/);
 assert.match(commitment.content.innerHTML,/Pagamento de referência/);
 assert.doesNotMatch(commitment.content.innerHTML,/Pagamento mais recente/);
 assert.match(commitment.content.innerHTML,/56000 · 2026-12-30/);
 click();assert.equal(opened,1);
 commitment.state.aulas.professores=[];
-vm.runInNewContext('renderCommitments();',vm.createContext(commitment));
+vm.runInContext('renderCommitments();',commitmentVm);
 assert.match(commitment.content.innerHTML,/Saldo de referência \(2026-11-15\)/);
 assert.match(commitment.content.innerHTML,/6<\/b>/);
 console.log('Compromissos: saldo atualizado, referência histórica e navegação aprovados');
+
+// Fases e próximas previsões respeitam o mês selecionado e o período ativo.
+const phaseCommitment={id:'plan',tipo:'compromisso',dados:{descricao:'Plano',inicio:'2026-12-01',fim:'2027-12-31',periodicidade_meses:1,valor_centavos:1000,pessoal_centavos:800,fases:[
+  {desde:'2026-12-01',valor_centavos:1200,pessoal_centavos:900},
+  {desde:'2027-03-01',valor_centavos:1800,pessoal_centavos:1500}
+]}};
+commitment.allRecords=()=>[phaseCommitment];
+commitment.getMonths=()=>[
+  {mes:'2026-12',previsoes_mes_e_tres_seguintes:[{origem:'plan',data:'2026-12-15',pessoal_centavos:900}]},
+  {mes:'2027-01',previsoes_mes_e_tres_seguintes:[{origem:'plan',data:'2027-01-15',pessoal_centavos:900}]},
+  {mes:'2027-02',previsoes_mes_e_tres_seguintes:[{origem:'plan',data:'2027-02-15',pessoal_centavos:900}]}
+];
+commitment.monthInput.value='2027-01';
+vm.runInContext('renderCommitments();',commitmentVm);
+assert.match(commitment.content.innerHTML,/Valor do ciclo<\/span><b>1200<\/b>/);
+assert.match(commitment.content.innerHTML,/Próxima previsão<\/span><b>900 · 2027-01-15<\/b>/);
+assert.doesNotMatch(commitment.content.innerHTML,/1200 · 2026-12/);
+commitment.monthInput.value='2027-03';
+vm.runInContext('renderCommitments();',commitmentVm);
+assert.match(commitment.content.innerHTML,/Valor do ciclo<\/span><b>1800<\/b>/);
+assert.match(commitment.content.innerHTML,/Sem previsão cadastrada/);
+const phase=commitmentVm.commitmentPhase;
+const plan={inicio:'2027-04-01',fim:'2027-06-01',pessoal_centavos:650,
+  fases:[{desde:'2027-04-01',valor_centavos:900}]};
+for(const month of ['2027-03','2027-06','2027-07']){
+  assert.equal(phase(plan,month).valor_centavos,null);
+  assert.equal(phase(plan,month).pessoal_centavos,null);
+}
+assert.equal(phase(plan,'2027-04').pessoal_centavos,650);
+assert.equal(phase({valor_centavos:700,pessoal_centavos:0},'2027-04').pessoal_centavos,0);
+console.log('Compromissos: fase vigente, previsão futura e limites de início/fim aprovados');

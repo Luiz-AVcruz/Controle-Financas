@@ -5,7 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 import tempfile
+import tarfile
 import unittest
+from unittest import mock
 
 from app_bridge import consultar, planejamento, preparar
 from nucleo import Base, restaurar
@@ -85,6 +87,51 @@ class PlanejamentoTest(unittest.TestCase):
         atual = consultar(self.b, inicio)['saldo_base']
         self.assertEqual(atual, padrao)
         self.assertEqual(atual['projecao']['meses'][0]['saldo_centavos'], 10000)
+
+    def test_saldo_base_invalido_nao_bloqueia_consulta_e_e_preservado_ao_reconfigurar(self):
+        arquivo = self.b.db.with_name('saldo-base.json')
+        original = b'{saldo invalido'
+        arquivo.write_bytes(original)
+
+        consulta = consultar(self.b, self.mes(self.proximo_mes))
+        self.assertEqual(consulta['saldo_base']['parametros'], None)
+        self.assertIsNone(consulta['saldo_base']['projecao'])
+        self.assertIn('inválido', consulta['saldo_base']['avisos'][0])
+
+        saldo = dict(mes=self.mes(self.proximo_mes), inicial_centavos=20000,
+                     renda_mensal_centavos=0)
+        atualizado = planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        backups = list((Path(self.tmp.name) / 'backups').glob('*.tar.gz'))
+        preservou = False
+        for caminho in backups:
+            with tarfile.open(caminho, 'r:gz') as backup:
+                membros = [m for m in backup.getmembers() if m.name.endswith('/saldo-base.json')]
+                preservou |= any(backup.extractfile(m).read() == original for m in membros)
+        self.assertTrue(preservou)
+        self.assertEqual(atualizado['parametros'], saldo)
+        self.assertEqual(atualizado['avisos'], [])
+        self.assertEqual(consultar(self.b, self.mes(self.proximo_mes))['saldo_base']['parametros'], saldo)
+
+    def test_saldo_ilegivel_ou_fora_dos_limites_permite_consulta_e_exige_backup(self):
+        arquivo = self.b.db.with_name('saldo-base.json')
+        mes = self.mes(self.proximo_mes)
+        saldo = dict(mes=mes, inicial_centavos=0, renda_mensal_centavos=100)
+        for conteudo in (b'[]', b'\xff', json.dumps(dict(saldo, mes='9999-12')).encode(),
+                         json.dumps(dict(saldo, inicial_centavos=2**53-1)).encode()):
+            arquivo.write_bytes(conteudo)
+            resultado = consultar(self.b, mes)['saldo_base']
+            self.assertTrue(resultado['avisos'])
+            self.assertIsNone(resultado['projecao'])
+        with mock.patch.object(self.b, '_backup', side_effect=OSError('sem espaço')):
+            with self.assertRaises(OSError):
+                planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        self.assertEqual(arquivo.read_bytes(), conteudo)
+
+    def test_saldo_base_invalido_nao_mascara_falha_da_base(self):
+        self.b.db.with_name('saldo-base.json').write_text('{inválido', encoding='utf-8')
+        with mock.patch.object(self.b, '_snapshot_verificado', side_effect=RuntimeError('falha da base')):
+            with self.assertRaisesRegex(RuntimeError, 'falha da base'):
+                consultar(self.b, self.mes(self.proximo_mes))
 
     def test_lista_vazia_duas_opcoes_persistem_backup_restauro_e_exclusao(self):
         self.assertEqual(planejamento(self.b, {'acao': 'listar'}), {'cenarios': []})

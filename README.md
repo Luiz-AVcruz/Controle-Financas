@@ -10,19 +10,25 @@ A compilação de desenvolvimento usa Linux, Rust, as bibliotecas do Tauri (GTK 
 cargo run --manifest-path app/src-tauri/Cargo.toml
 ```
 
-Na primeira abertura, escolha **Criar base**. Ela começa vazia no diretório de dados do aplicativo. Para recuperar dados do Finanças, escolha **Restaurar backup**. A seção **Dados** mostra a pasta ativa e o local dos backups.
+Na primeira abertura, escolha **Criar base**. Ela começa vazia no diretório de dados do aplicativo. Para recuperar dados do Finanças, escolha **Restaurar em outra base**. A seção **Dados** mostra a pasta ativa e o local dos backups.
 
 1. Em **Novo registro**, cadastre uma despesa direta ou de cartão. Confirme sua parte, marque **A confirmar** ou registre um rateio. Um acerto só é criado quando você informa a pessoa e o valor.
 2. Use **Compromissos** para acompanhar parcelas e cobranças previstas. Quando uma previsão for realizada, registre a cobrança a partir dela em **Lançamentos** ou vincule a linha na importação.
-3. Em **Acertos**, consulte o original, o pago ou recebido, o restante e o histórico. Use **Serviços** para acompanhar sessões, presenças e créditos de aulas.
+3. Em **Acertos**, consulte o original, o pago ou recebido, o restante e o histórico. Use a data prevista para pagamentos futuros. A quitação exige uma data até hoje. Use **Serviços** para acompanhar sessões, presenças e créditos de aulas.
+
+## Acompanhamento
+
+A tabela mostra 12 meses de custo fixo pessoal equivalente, com os compromissos e as compras recorrentes ativos no fim de cada mês. Aulas ficam fora desse indicador. O disponível desconta da renda recebida as despesas pessoais conhecidas, lançadas ou previstas. Não inclui o saldo inicial, os acertos nem os aportes. Sem renda registrada, o disponível fica sem valor.
+
+No mês selecionado, confira o calendário, os vínculos entre previsão e cobrança e as pendências. A comparação usa os valores pessoais do cronograma atual. Avisos gerais da base também aparecem nessa tela.
 
 ## Planejamento
 
 Em **Planejamento**, compare os próximos 12 meses com um cenário. Você pode mudar o preço ou retirar uma previsão, para uma cobrança ou para o restante da série. Também dá para incluir uma despesa pontual, um extra na fatura, uma assinatura ou uma compra parcelada. Os lançamentos já registrados entram nos dois lados da comparação.
 
-Em **Saldo projetado**, informe o saldo disponível no primeiro dia do mês inicial e a renda líquida estimada por mês. A projeção usa o gasto pessoal do cenário e destaca o primeiro mês que termina no negativo. Os valores informados podem ser guardados junto ao cenário.
+Em **Saldo do cenário**, informe o saldo disponível no primeiro dia do mês inicial e a renda líquida estimada por mês. A projeção usa o gasto pessoal do cenário e destaca o primeiro mês que termina no negativo. Os valores informados podem ser guardados junto ao cenário.
 
-A **Visão geral** tem uma projeção de saldo própria para os próximos 12 meses. Ela usa os gastos conhecidos da base. Informe renda zero se estiver sem renda e atualize quando esse valor mudar.
+A **Visão geral** tem uma projeção de saldo própria para os próximos 12 meses. Ela usa os gastos conhecidos da base. Informe renda zero se estiver sem renda e atualize quando esse valor mudar. Se o aplicativo não conseguir ler a configuração do saldo, as outras consultas continuam disponíveis. Use **Informar saldo e renda** para refazer a projeção. O aplicativo verifica um backup antes de substituir a configuração existente.
 
 O valor integral mostra quanto seria cobrado e o custo pessoal mostra quanto cabe a você. A coluna de cartão soma as cobranças identificadas como cartão, incluindo extras no mês do vencimento. Os comparativos indicam quando falta confirmar algum valor.
 
@@ -34,19 +40,35 @@ Em **Renda e destinação**, selecione o mês e registre o valor líquido recebi
 
 Registre os **Aportes realizados** na data em que ocorreram. Eles aparecem ao lado da meta de investimento, fora dos totais de renda e despesas. A diferença entre renda registrada e metas serve para comparar o plano com o que já entrou. Acertos, transferências entre contas próprias e resgates continuam separados da renda. Atualize o aplicativo e o CLI juntos antes de gravar os novos tipos de registro.
 
-Em **Visão geral → Resumo do mês**, **Gasto previsto no mês** mostra o gasto pessoal já lançado mais o que ainda está previsto para o mês inteiro. Em **Acertos**, use **Quitar tudo** em um registro pendente para revisar o saldo de todos os acertos da mesma pessoa e direção.
+A **Visão geral** mostra a renda recebida menos as despesas pessoais conhecidas do mês inteiro. O cálculo inclui previsões e exclui acertos e aportes. Quando houver itens fora do total, use **Conferir** para abrir a lista. Os filtros alteram a composição dos gastos, mantendo o resumo mensal. Use as setas para navegar e **Este mês** para voltar ao mês atual.
+
+Em **Acertos**, registre um pagamento ou recebimento na linha. Para quitar um grupo inteiro, confira nome, direção e total no cabeçalho da pessoa e revise os itens antes de salvar. A ação coletiva fica oculta durante a busca.
+
+Em **Novo registro**, alternar o tipo preserva os campos de cada formulário até o fim do cadastro. Em **Lançamentos**, abra **Detalhes** para consultar a origem, a parte de terceiros e o valor integral em janelas menores.
 
 ## Importar uma fatura
 
-Em **Lançamentos**, escolha **Importar fatura**, informe o vencimento e abra o OFX. A versão atual aceita faturas de cartão em BRL no formato UTF-8, com débito negativo e crédito positivo no arquivo, até 16 MiB. Escolha a classificação dos créditos ambíguos e revise a parte pessoal. Pagamento da fatura fica fora de gastos e renda.
+Em **Lançamentos → Importar**, escolha **Importar fatura**, informe o vencimento e abra o OFX. A versão atual aceita faturas de cartão em BRL no formato UTF-8, com débito negativo e crédito positivo no arquivo, até 16 MiB. Escolha a classificação dos créditos ambíguos e revise a parte pessoal. Pagamento da fatura fica fora de gastos e renda.
+
+Use **Reler arquivo** para conferir novamente a mesma fatura. Para trocar de OFX, feche a revisão e inicie outra importação. O aplicativo confere o conteúdo do arquivo antes de preparar a alteração.
 
 A prévia permite associar linhas a registros manuais e cobranças previstas. O app mostra a soma dos itens e o saldo informado no arquivo. Se houver diferença, revise os itens antes de confirmar a fotografia. Linhas adiadas podem ser reavaliadas selecionando o mesmo arquivo. Cada fotografia guarda sua fonte, e um lançamento presente em mais de uma fotografia entra uma vez nos gastos quando conciliado.
 
+## Importar um extrato de conta
+
+Em **Lançamentos → Importar → Importar extrato**, escolha um OFX de conta em reais, UTF-8, até 16 MiB. Revise cada linha. Quando já existir um lançamento compatível com a data e o valor, use **Vincular a lançamento** e escolha o registro correspondente para evitar duplicação. Deixe a parte pessoal em branco se ainda for desconhecida. Transferências entre contas, pagamentos de fatura e devoluções de dívida ficam fora dos totais. Uma devolução de dívida não dá baixa automática em acertos.
+
+O aplicativo compara o identificador da transação (FITID) dentro da conta, incluindo banco e agência quando informados. Confira arquivos que mudam esses campos. Se data ou valor divergirem para o mesmo identificador, manter o registro preserva o valor anterior. Para retomar linhas pendentes, abra o OFX novamente.
+
 ## Corrigir e recuperar
+
+Em **Dados → Histórico de alterações**, pesquise por registro, lote ou motivo e expanda uma versão para conferir as mudanças. O histórico omite os registros de fonte.
+
+Após verificar a restauração de um novo backup automático, o aplicativo conserva os 20 mais recentes por caminho de base, pelo menos um por dia nos últimos 30 dias e um por mês para períodos anteriores, quando disponíveis. A limpeza só considera arquivos automáticos com o novo identificador da base. Backups manuais, arquivos antigos sem identificador e cópias do instalador ficam preservados.
 
 Use **Editar** em um lançamento para corrigir seus campos ou anular o registro. A revisão pede motivo e mostra a alteração antes de salvar. Vínculos ativos podem impedir a anulação. Na **Visão geral**, use **Registrar saldos** para guardar uma fotografia datada dos seus saldos.
 
-Em **Dados**, **Criar backup** gera um arquivo compactado verificado. Alterações financeiras também exigem um backup verificado. A opção **Restaurar backup** cria uma base separada. Abra-a em **Outras bases neste computador** para conferi-la e use a mesma lista para retornar à base anterior.
+Em **Dados**, **Criar backup** gera um arquivo compactado verificado. Alterações financeiras também exigem um backup verificado. A opção **Restaurar em outra base** cria uma base separada. Abra-a em **Outras bases neste computador** para conferi-la e use a mesma lista para retornar à base anterior.
 
 ## Desenvolvimento e automação local
 
@@ -61,8 +83,18 @@ cargo test --manifest-path app/src-tauri/Cargo.toml
 sh exemplos/testar-isolado.sh
 ```
 
-## Backlog
+Para conferir a formatação, instale as dependências de desenvolvimento em um ambiente virtual e use os scripts do projeto.
 
-- Importação de extratos de conta com classificação explícita de transferências, pagamentos e devoluções.
-- MCP local para consultar a base e preparar prévias. Qualquer gravação deve exigir confirmação humana e usar o fluxo de lotes, backup e auditoria.
-- Validação de compatibilidade e pacotes por sistema após fechar os fluxos do aplicativo.
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python3 -m pip install -r requirements-dev.txt
+npm ci
+npm run verificar-formatacao
+```
+
+`npm run formatar` aplica Ruff, Prettier e rustfmt. O [MCP local opcional](docs/CLI.md#servidor-mcp-local) tem dependências separadas.
+
+## Demonstração
+
+Use `sh exemplos/testar-isolado.sh --desktop` para abrir o exemplo sintético em uma base temporária no Linux. A demonstração começa com registros de novembro de 2026 e parcelas nos meses seguintes. Ao fechar a janela, a base temporária é descartada.

@@ -32,7 +32,7 @@ class AutonomiaTest(unittest.TestCase):
     def preparar_ofx(self, escolhas, aceitar=False):
         leitura = revisar_fatura(self.b, self.arquivo, self.vencimento)
         return preparar_fatura(self.b, self.arquivo, {
-            'linhas': escolhas, 'revisao': leitura['revisao'],
+            'linhas': escolhas, 'revisao': leitura['revisao'], 'sha256': leitura['sha256'],
             'vencimento': self.vencimento, 'aceitar_diferenca': aceitar,
         })
 
@@ -167,6 +167,16 @@ class AutonomiaTest(unittest.TestCase):
             self.aplicar_ofx(previa)
         self.assertEqual(self.b.mes('2026-12')['total_integral_centavos'], 0)
 
+    def test_troca_de_ofx_com_mesmo_valor_e_numero_de_linhas_bloqueia_previa(self):
+        self.arquivo.write_text(fixture())
+        leitura = revisar_fatura(self.b, self.arquivo, self.vencimento)
+        self.arquivo.write_text(fixture(fitid='outro', descricao='Outra loja'))
+        with self.assertRaisesRegex(ValueError, 'fatura mudou'):
+            preparar_fatura(self.b, self.arquivo, {
+                'vencimento': self.vencimento, 'revisao': leitura['revisao'],
+                'sha256': leitura['sha256'], 'linhas': [{'acao': 'cobranca'}],
+            })
+
     def test_conclui_linha_pendente_sem_recriar_fatura(self):
         self.arquivo.write_text(fixture())
         self.aplicar_ofx(self.preparar_ofx([{'acao': 'pendente'}], aceitar=True))
@@ -190,6 +200,21 @@ class AutonomiaTest(unittest.TestCase):
             self.preparar_ofx([{}], aceitar=True)
         self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1200}], aceitar=True))
         self.assertEqual(self.b.mes('2026-12')['total_integral_centavos'], 2200)
+
+    def test_data_corrigida_manualmente_exige_revisao_ao_reimportar_mesma_linha(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+        rs = self.b.exportar()['registros']
+        rid = next(i for i in rs if i.startswith('tx-'))
+        correcao = preparar(self.b, dict(operacao='editar', id=rid, versao=rs[rid]['versao'],
+                                         patch={'data': '2026-11-15'}, motivo='Corrigir data da cobrança'))
+        aplicar(self.b, correcao['lote'])
+
+        self.arquivo.write_text(fixture().replace('20261202000000', '20261204000000'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertEqual(linha['existente'], rid)
+        self.assertTrue(linha['conflito'])
+        self.assertEqual(linha['sugestao'], 'pendente')
 
     def test_fitid_reutilizado_com_data_nova_pode_ser_confirmado(self):
         self.arquivo.write_text(fixture())

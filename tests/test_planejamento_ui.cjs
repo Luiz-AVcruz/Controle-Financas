@@ -2,6 +2,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync('app/ui/planejamento.js','utf8');
+const calculos=fs.readFileSync('app/ui/planejamento-calculos.js','utf8');
+const apresentacao=fs.readFileSync('app/ui/planejamento-apresentacao.js','utf8');
 
 const meses=Array.from({length:12},(_,i)=>({
   mes:`${2026+Math.floor((11+i)/12)}-${String((11+i)%12+1).padStart(2,'0')}`,itens:[],
@@ -9,6 +11,8 @@ const meses=Array.from({length:12},(_,i)=>({
   simulado:{integral:0,pessoal:0,cartao_integral:0,parcial:false},
   diferenca:{integral:0,pessoal:0,cartao_integral:0,parcial:false}
 }));
+meses[0].itens.push({descricao:'Plano',data:'2026-12-01',atual:{pessoal:4000},simulado:{pessoal:4000}});
+meses[0].atual.pessoal=meses[0].simulado.pessoal=4000;
 const resultado={meses,sem_efeito:[],acumulado:{
   atual:{integral:0,pessoal:0,cartao_integral:0,parcial:false},
   simulado:{integral:0,pessoal:0,cartao_integral:0,parcial:false},
@@ -54,6 +58,8 @@ const ctx={content,state:{registros:{}},localToday:()=> '2026-11-29',esc:String,
     throw Error(`Ação inesperada: ${pedido.acao}`);
   }};
 const sandbox={window:{FinancasGraficoMensal:{render:()=>'<div class="monthly-chart"></div>',apply(){}}},confirm:()=>true};
+vm.runInNewContext(calculos,sandbox);
+vm.runInNewContext(apresentacao,sandbox);
 vm.runInNewContext(source,sandbox);
 vm.runInNewContext(fs.readFileSync('app/ui/grafico-mensal.js','utf8'),sandbox);
 const renderSaldo=valores=>sandbox.window.FinancasPlanejamento.renderBalance({
@@ -63,6 +69,10 @@ const renderSaldo=valores=>sandbox.window.FinancasPlanejamento.renderBalance({
     mes:`2027-0${i+1}`,saldo_centavos:saldo,gasto_centavos:50
   }))
 },null,ctx);
+const aviso='Arquivo de saldo-base inválido; informe saldo e renda para reconfigurar.';
+const renderComAviso=sandbox.window.FinancasPlanejamento.renderBalance(null,null,ctx,'',true,[aviso]);
+assert.match(renderComAviso,/Arquivo de saldo-base inválido/);
+assert.match(renderComAviso,/data-plan-balance/);
 assert.doesNotMatch(renderSaldo([50,0]),/negativo/i);
 assert.match(renderSaldo([50,-10]),/Primeiro mês no negativo: fevereiro de 2027/);
 assert.match(renderSaldo([50,-10]),/data-balance-month="2027-02"/);
@@ -86,7 +96,9 @@ const pausa=()=>new Promise(resolve=>setImmediate(resolve));
   assert.match(fields.innerHTML,/data-plan-new/);
   onNewScenario();
   await pausa();
-  assert.match(content.innerHTML,/Projeção de gastos/);
+  assert.match(content.innerHTML,/Gastos na simulação/);
+  assert.match(content.innerHTML,/Saldo do cenário/);
+  assert.match(content.innerHTML,/Simulação/);
   assert.equal(attempts,3);
   console.log('Planejamento UI: cenário inválido oferece escape, foco e nova simulação: aprovado');
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -2,9 +2,12 @@
   "name": "financas-dev",
   "private": true,
   "scripts": {
-    "prepare": "husky"
+    "prepare": "husky",
+    "formatar": "ruff format *.py && prettier --single-quote --print-width 110 --write \"app/ui/*.js\" && cargo fmt --manifest-path app/src-tauri/Cargo.toml",
+    "verificar-formatacao": "ruff format --check *.py && prettier --single-quote --print-width 110 --check \"app/ui/*.js\" && cargo fmt --manifest-path app/src-tauri/Cargo.toml --check"
   },
   "devDependencies": {
-    "husky": "9.1.7"
+    "husky": "9.1.7",
+    "prettier": "3.10.1"
   }
 }

@@ -10,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from nucleo import Base, restaurar
+from nucleo import Base, restaurar, hashfile
 
 
 class FinanceiroTest(unittest.TestCase):
@@ -200,8 +200,8 @@ class FinanceiroTest(unittest.TestCase):
     def test_documento_repetido_no_lote_e_rejeitado_sem_duplicar_arquivo(self):
         doc = Path(self.tmp.name) / 'fatura.txt'
         doc.write_text('Fatura: R$ 10,00')
-        src1 = self.item('s1', 'fonte', {'natureza': 'documento', 'data': '2026-11-01', 'arquivo': doc.name})
-        src2 = self.item('s2', 'fonte', {'natureza': 'documento', 'data': '2026-11-02', 'arquivo': doc.name})
+        src1 = self.item('s1', 'fonte', {'natureza': 'documento', 'data': '2026-11-01', 'arquivo': doc.name, 'sha256': hashfile(doc)})
+        src2 = self.item('s2', 'fonte', {'natureza': 'documento', 'data': '2026-11-02', 'arquivo': doc.name, 'sha256': hashfile(doc)})
         batch = self.lote('docs', src1, src2)
         with self.assertRaises(ValueError):
             self.b.preparar(batch, doc.parent)
@@ -547,6 +547,46 @@ class FinanceiroTest(unittest.TestCase):
         self.assertNotIn('bad', state['registros'])
         self.assertNotIn('rollback', {r['id'] for r in state['lotes']})
 
+    def test_correcao_com_id_inexistente_nao_cria_registro(self):
+        self.b.aplicar(self.lote('inicial', self.declaracao(), self.cobranca('curso')))
+        correcao = dict(self.cobranca('cruso', 1200), versao_esperada=1, motivo='Novo valor')
+        for operacao in (self.b.preparar, self.b.aplicar):
+            with self.assertRaisesRegex(ValueError, 'registro inexistente'):
+                operacao(self.lote('corrigir', correcao))
+        self.assertEqual(self.b.mes('2026-11')['total_conhecido_centavos'], 1000)
+
+    def test_documento_exige_hash_e_bloqueia_troca_apos_previa(self):
+        doc = Path(self.tmp.name) / 'recibo.txt'
+        doc.write_text('Original')
+        fonte = self.item('doc', 'fonte', dict(natureza='documento', data='2026-11-01', arquivo=doc.name))
+        lote = self.lote('documento', fonte)
+        with self.assertRaisesRegex(ValueError, 'sha256'):
+            self.b.preparar(lote, doc.parent)
+        fonte['dados']['sha256'] = hashfile(doc)
+        self.b.preparar(lote, doc.parent)
+        doc.write_text('Substituído')
+        with self.assertRaisesRegex(ValueError, 'mudou desde a revisão'):
+            self.b.aplicar(lote, doc.parent)
+        self.assertEqual(self.b.exportar()['registros'], {})
+
+    def test_consultas_reutilizam_estado_verificado(self):
+        for consulta, args in [(self.b.mes, ['2026-11']), (self.b.renda, ['2026-11']),
+                               (self.b.destinacao, ['2026-11']), (self.b.acertos, []), (self.b.aulas, [])]:
+            with self.subTest(consulta=consulta.__name__), patch.object(self.b, 'exportar', wraps=self.b.exportar) as ler:
+                consulta(*args)
+                ler.assert_called_once()
+
+    def test_backup_ignora_compilacao_mas_preserva_documentos(self):
+        for pasta in ('app/src-tauri/target', 'node_modules', 'fontes/target'):
+            caminho = self.b.raiz / pasta
+            caminho.mkdir(parents=True)
+            (caminho / 'teste').write_text('teste')
+        destino = Path(self.tmp.name) / 'copia'
+        restaurar(self.b.backup()['arquivo'], destino, exigir_base=True)
+        self.assertFalse((destino / 'app/src-tauri/target').exists())
+        self.assertFalse((destino / 'node_modules').exists())
+        self.assertEqual((destino / 'fontes/target/teste').read_text(), 'teste')
+
     def test_falha_ao_criar_backup_bloqueia_mutacao(self):
         before = self.b.exportar()
         with patch.object(self.b, '_backup', side_effect=OSError('backup indisponível')):
@@ -557,7 +597,7 @@ class FinanceiroTest(unittest.TestCase):
     def test_copia_interrompida_de_fonte_permite_repetir_lote(self):
         origem = Path(self.tmp.name) / 'origem.txt'
         origem.write_text('Documento sintético')
-        fonte = self.item('fonte-teste','fonte',{'natureza':'documento','data':'2026-11-01','arquivo':origem.name})
+        fonte = self.item('fonte-teste','fonte',{'natureza':'documento','data':'2026-11-01','arquivo':origem.name,'sha256':hashfile(origem)})
         lote = self.lote('copia-interrompida',fonte)
         antes = self.b.exportar()
 
@@ -597,7 +637,7 @@ class FinanceiroTest(unittest.TestCase):
     def test_mes_recusa_documento_origem_adulterado(self):
         doc = Path(self.tmp.name) / 'fatura.txt'
         doc.write_text('Fatura 1')
-        source = self.item('doc', 'fonte', {'natureza': 'documento', 'data': '2026-11-01', 'arquivo': doc.name})
+        source = self.item('doc', 'fonte', {'natureza': 'documento', 'data': '2026-11-01', 'arquivo': doc.name, 'sha256': hashfile(doc)})
         self.b.aplicar(self.lote('doc-lot', source), doc.parent)
         self.assertTrue(self.b.verificar()['ok'])
         (self.base_dir / self.b.exportar()['registros']['doc']['dados']['armazenado']).write_text('Fatura alterada')

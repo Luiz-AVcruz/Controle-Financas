@@ -14,7 +14,9 @@
       escolha === 'sistema' ? (sistema.matches ? 'escuro' : 'claro') : escolha;
   };
   aplicar();
-  sistema.addEventListener('change', () => { if (escolha === 'sistema') aplicar(); });
+  sistema.addEventListener('change', () => {
+    if (escolha === 'sistema') aplicar();
+  });
   document.addEventListener('DOMContentLoaded', () => {
     const seletor = document.getElementById('appearance');
     seletor.value = escolha;
@@ -22,7 +24,11 @@
       if (!opcoes.includes(seletor.value)) return;
       escolha = seletor.value;
       aplicar();
-      try { localStorage.setItem(chave, escolha); } catch { /* Sessão local sem armazenamento. */ }
+      try {
+        localStorage.setItem(chave, escolha);
+      } catch {
+        /* Sessão local sem armazenamento. */
+      }
     });
   });
 })();

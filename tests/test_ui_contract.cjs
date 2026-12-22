@@ -1,12 +1,15 @@
 // Executa o renderizador real com o contrato plano retornado por Base._acertos.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../app/ui/app.js'),'utf8');
-const render=source.slice(source.indexOf("let settlementScope="),source.indexOf('function wireEdits()'));
+const render=fs.readFileSync('app/ui/acertos.js','utf8');
 const context={state:{acertos:{registros:[{id:'a',pessoa:'Pessoa teste',descricao:'Compra partilhada',sentido:'a_receber',valor_original_centavos:3600,liquidado_centavos:1000,restante_centavos:2600,situacao_calculada:'parcial',liquidacoes:[{id:'l',data:'2026-11-16',valor_centavos:1000},{id:'cancelada',data:'2026-11-15',valor_centavos:500,anulado:true}]}]}},content:{innerHTML:''},cardTitle:()=>'',esc:String,cents:n=>Number.isInteger(n)?String(n):'NÃO INFORMADO',typeLabel:String,dateLabel:String,wireEdits:()=>{},document:{querySelectorAll:()=>[]}};
 const settlementElements={},scopeButtons=['pendentes','finalizados','todos'].map(id=>({dataset:{settlementScope:id},listeners:{},addEventListener(e,fn){this.listeners[e]=fn}}));
 context.$=q=>settlementElements[q]||(settlementElements[q]={innerHTML:'',textContent:'',listeners:{},addEventListener(e,fn){this.listeners[e]=fn}});
 context.document.querySelectorAll=q=>q==='[data-settlement-scope]'?scopeButtons:[];
-vm.runInNewContext(render+';renderSettlements()',context);
+context.window={};
+vm.runInNewContext(render,context);
+const renderSettlements=context.window.FinancasAcertos({...context,getState:()=>context.state});
+renderSettlements();
 const settlementHTML=()=>context.content.innerHTML+settlementElements['#settlement-body'].innerHTML;
 
 assert.match(settlementHTML(),/Recebido · 2026-11-16/);
@@ -16,7 +19,7 @@ assert.match(settlementHTML(),/Cancelado/);
 assert.doesNotMatch(settlementHTML(),/NÃO INFORMADO/);
 console.log('Contrato do histórico de acertos: aprovado');
 context.state.acertos.registros.push({id:'quitado',pessoa:'Quitado teste',descricao:'Dívida finalizada',valor_centavos:5333,valor_original_centavos:5333,liquidado_centavos:5333,restante_centavos:0,situacao:'acertado',sentido:'a_receber',liquidacoes:[]});
-vm.runInNewContext('renderSettlements()',context);
+renderSettlements();
 assert.doesNotMatch(settlementElements['#settlement-body'].innerHTML,/Quitado teste/);
 assert.match(settlementElements['#settlement-body'].innerHTML,/Pessoa teste/);
 assert.doesNotMatch(settlementElements['#settlement-body'].innerHTML,/<details[^>]*\bopen\b/);
@@ -38,7 +41,7 @@ assert.equal(settlementElements['#settlement-pagination'].hidden,false);
 settlementElements['#settlement-next'].listeners.click();
 assert.equal((settlementElements['#settlement-body'].innerHTML.match(/class="primary-text"/g)||[]).length,1);
 assert.equal(settlementElements['#settlement-page-label'].textContent,'Página 2 de 2');
-context.state.acertos.registros=[];vm.runInNewContext('renderSettlements()',context);
+context.state.acertos.registros=[];renderSettlements();
 assert.equal(settlementElements['#settlement-pagination'].hidden,true);
 assert.match(settlementElements['#settlement-body'].innerHTML,/Nenhum acerto pendente/);
 console.log('Acertos: pendentes/finalizados/todos, busca, histórico recolhido e paginação: aprovados');
@@ -46,7 +49,7 @@ console.log('Acertos: pendentes/finalizados/todos, busca, histórico recolhido e
 
 // Pendências extensas ficam disponíveis em detalhes fechados, fora da confirmação.
 const helpers=source.slice(source.indexOf('function avisosRecolhidos('),source.indexOf('async function load('));
-const escDeclaration=source.split('\n').find(l=>l.trim().startsWith('const esc='));
+const escDeclaration=source.slice(source.indexOf('const esc ='),source.indexOf('const cents ='));
 const feedback={resultado:{avisos:Array.from({length:6},(_,i)=>`pendencia-${i}: ${'contexto '.repeat(300)}`)},notice:{textContent:'',html:'',insertAdjacentHTML(_,html){this.html+=html}},setNotice(msg,type){this.notice.textContent=msg;this.notice.type=type;this.notice.html=''}};
 // O código real usa setNotice no escopo léxico, sem depender de this.
 feedback.setNotice=(msg,type)=>{feedback.notice.textContent=msg;feedback.notice.type=type;feedback.notice.html=''};
@@ -66,7 +69,17 @@ assert.equal(feedback.notice.textContent,'Esta alteração já estava registrada
 console.log('Confirmação curta, pendências recolhidas e falha auxiliar destacada: aprovado');
 
 // Os formulários constroem pedidos completos, inclusive responsabilidade e vínculos.
-const moneyCode=source.slice(source.indexOf('function parseMoney('),source.indexOf('  const dateLabel='));
+const moneyCode=source.slice(source.indexOf('function parseMoney('),source.indexOf('  const dateLabel ='));
+const {validOfxShare}=vm.runInNewContext(moneyCode+';({validOfxShare})');
+const share={setCustomValidity(message){this.message=message}};
+for(const [value,valid] of [['',true],['0',true],['12,34',true],['12,35',false],['-1',false],['1,234',false]]){
+  share.value=value;
+  assert.equal(validOfxShare(share,-1234),valid);
+  assert.equal(!share.message,valid);
+}
+share.disabled=true;
+assert.equal(validOfxShare(share,1234),true);
+assert.equal(share.message,'');
 const newCode=source.slice(source.indexOf('async function submitNew('),source.indexOf('  function setupNewFlows()'));
 const classifyCode=source.slice(source.indexOf('async function submitClassify('),source.indexOf('  async function openRegister('));
 const registerCode=source.slice(source.indexOf('async function submitRegister('),source.indexOf('  function renderCategoryManager('));
@@ -97,8 +110,8 @@ class FakeFormData {constructor(form){this.data=form.data}get(k){return this.dat
 })().catch(e=>{console.error(e);process.exitCode=1});
 
 // Horizonte e categorias refletem a análise recebida, inclusive meses sem dados.
-const monthHelpers=source.slice(source.indexOf('const monthNumber='),source.indexOf('let loadSequence='));
-const overviewCode=monthHelpers+source.slice(source.indexOf('  const filters={natureza:'),source.indexOf('  function renderEntries(){'));
+const monthHelpers=source.slice(source.indexOf('const monthNumber ='),source.indexOf('let loadSequence ='));
+const overviewCode=monthHelpers+source.slice(source.indexOf('  const filters ='),source.indexOf('  function renderEntries() {'));
 const analysisMonths=Array.from({length:12},(_,i)=>({mes:`2027-${String(i+1).padStart(2,'0')}`,itens:i===0?[
   {categoria_id:'cat',categoria_nome:'Cursos',situacao:'lancado',naturezas:['recorrente'],pessoal_centavos:1000},
   {categoria_id:'cat',categoria_nome:'Cursos',situacao:'previsto',naturezas:['pontual'],pessoal_centavos:234}
@@ -160,14 +173,14 @@ analysisMonths[1].itens.push(credit);
 renderOverviewInFixture("categoryMeasure='realizado_centavos';renderOverview()");
 assert.match(overviewHTML(),/<meter class="category-share" max="1000" value="1000"/);
 assert.match(overviewHTML(),/<dt>Estornos<\/dt><dd class="amount-credit">-3000<\/dd>/);
-assert.match(overviewHTML(),/<dt>Gasto previsto no mês<\/dt><dd>-1766<\/dd>/);
+assert.match(overviewHTML(),/<dt>Gasto pessoal conhecido<\/dt><dd>-1766<\/dd>/);
 assert.match(overviewHTML(),/aria-label="2027-01: -1766"/);
 assert.match(overviewHTML(),/monthly-chart-series negative"><i [^>]*data-chart-level=/);
 overview.monthInput.value='2027-02';
 renderOverviewInFixture('renderOverview()');
 assert.match(overviewHTML(),/Recebimentos previstos no mês<\/dt><dd>700<\/dd>/);
 assert.doesNotMatch(overviewHTML(),/class="category-breakdown"/);
-assert.match(overviewHTML(),/<dt>Gasto previsto no mês<\/dt><dd>-3000<\/dd>/);
+assert.match(overviewHTML(),/<dt>Gasto pessoal conhecido<\/dt><dd>-3000<\/dd>/);
 overview.monthInput.value='2027-01';
 analysisMonths[0].itens.pop();
 analysisMonths[1].itens.pop();
@@ -181,7 +194,7 @@ assert.match(overviewHTML(),/Recebimentos previstos no mês<\/dt><dd>250<\/dd>/)
 assert.match(overviewHTML(),/aria-label="2027-01: Nada visível com os filtros"/);
 assert.doesNotMatch(overviewHTML(),/data-chart-level=/);
 assert.doesNotMatch(overviewHTML(),/class="category-breakdown"/);
-assert.match(overviewHTML(),/<dt>Gasto previsto no mês<\/dt><dd>1234<\/dd>/);
+assert.match(overviewHTML(),/<dt>Gasto pessoal conhecido<\/dt><dd>1234<\/dd>/);
 assert.match(overviewHTML(),/1 tipo oculto · 1 categoria oculta/);
 assert.match(overviewHTML(),/Assinaturas: base mensal.*<small>Total parcial<\/small>/);
 overviewElements['#open-subscriptions'].listeners.click();
@@ -233,3 +246,16 @@ assert.equal(drill.filters.visaoCategoriaExata,false);
 assert.equal(drill.filters.visaoCategorias,null);
 assert.equal(drill.filters.visaoGrupos,null);
 console.log('Barra abre exatamente a categoria e situação exibidas, limpando filtros antigos: aprovado');
+// O resumo mensal permanece independente dos filtros, dos acertos e dos aportes.
+overview.monthInput.value='2027-01';
+overview.state.renda={total_centavos:5000};
+overview.state.destinacao={meta_investimento_centavos:1000,total_aportes_centavos:300};
+analysisMonths[0].fora_total=[{id_registro:'a-conferir'}];
+renderOverviewInFixture("hiddenOverviewGroups.add('pontuais');renderOverview()");
+assert.match(overviewHTML(),/hero-number [^>]*>3766</);
+assert.match(overviewHTML(),/Falta para a meta<\/dt><dd>700</);
+assert.match(overviewHTML(),/Conferir 1 item fora do total/);
+assert.match(overviewHTML(),/Cobertura do mês não declarada/);
+overview.state.renda.total_centavos=null;
+renderOverviewInFixture('renderOverview()');
+assert.match(overviewHTML(),/Sem renda registrada/);

@@ -1,10 +1,11 @@
 """Integração em base temporária: desktop, lotes e liquidações reais."""
 import copy
+import datetime as dt
 import unittest
 from unittest.mock import patch
 import test_acertos as fixtures
 from app_bridge import preparar, aplicar, consultar, planejamento
-from nucleo import Base, restaurar
+from nucleo import Base, restaurar, hashfile
 
 class DesktopTest(unittest.TestCase):
     setUp=fixtures.AcertosTest.setUp
@@ -14,6 +15,29 @@ class DesktopTest(unittest.TestCase):
         self.b.aplicar(self.lote(self.acerto('a','Pessoa',5334,cobranca='jantar')))
     def pagar(self,valor):
         return preparar(self.b,dict(operacao='liquidar',id='a',versao=self.b.exportar()['registros']['a']['versao'],valor_centavos=valor,data='2026-11-16',motivo='Recebimento confirmado'))
+    def test_liquidacao_futura_bloqueada_ao_criar_quitar_e_editar(self):
+        self.inicial()
+        amanha = (dt.date.today() + dt.timedelta(days=1)).isoformat()
+        for pedido in [dict(operacao='liquidar', id='a', versao=1, valor_centavos=5334),
+                       dict(operacao='liquidar_todos', pessoa='Pessoa', sentido='a_receber', versoes={'a': 1})]:
+            with self.assertRaisesRegex(ValueError, 'Liquidação futura'):
+                preparar(self.b, dict(pedido, data=amanha, motivo='Teste de data'))
+        aplicar(self.b, self.pagar(1000)['lote'])
+        movimento = self.b.acertos()['registros'][0]['liquidacoes'][0]
+        with self.assertRaisesRegex(ValueError, 'Liquidação futura'):
+            preparar(self.b, dict(operacao='editar', id=movimento['id'], versao=1,
+                                  patch=dict(data=amanha), motivo='Correção de data'))
+        self.assertEqual(self.b.acertos()['registros'][0]['restante_centavos'], 4334)
+
+    def test_projecao_reusa_meses_consultados_na_mesma_leitura(self):
+        mes = dt.date.today().isoformat()[:7]
+        saldo = dict(mes=mes, inicial_centavos=10000, renda_mensal_centavos=5000)
+        esperado = planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        with patch.object(self.b, '_mes', wraps=self.b._mes) as relatorio:
+            atual = consultar(self.b, mes)
+            self.assertEqual(relatorio.call_count, 12)
+        self.assertEqual(atual['saldo_base']['projecao'], esperado['projecao'])
+
     def test_parcial_quitar_repetir_e_restaurar(self):
         self.inicial();antes=self.b.mes('2026-12')
         lote=self.pagar(2000)['lote'];aplicar(self.b,lote)
@@ -89,7 +113,7 @@ class DesktopTest(unittest.TestCase):
 
     def test_edicao_documentada_vira_declaracao(self):
         documento=self.b.raiz/'recibo.txt';documento.write_text('Recibo sintético')
-        fonte={'id':'doc','tipo':'fonte','dados':{'natureza':'documento','data':'2026-11-14','arquivo':'recibo.txt'}}
+        fonte={'id':'doc','tipo':'fonte','dados':{'natureza':'documento','data':'2026-11-14','arquivo':'recibo.txt','sha256':hashfile(documento)}}
         c=copy.deepcopy(self.cobranca);c['dados']['evidencia']='documentada';c['dados']['origens']=[{'fonte':'doc','localizador':'recibo sintético'}]
         self.b.aplicar({'id':'documentado','registros':[self.fonte,fonte,c]},self.b.raiz)
         p=preparar(self.b,dict(operacao='editar',id='jantar',versao=1,patch={'valor_centavos':30000},motivo='Correção declarada'))

@@ -1,7 +1,7 @@
 // Prova da atualização em uma aba aberta, com consulta pendente e falha de leitura.
 const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/strict');
 const source=fs.readFileSync(require('node:path').join(__dirname,'../app/ui/app.js'),'utf8');
-const code=source.slice(source.indexOf('const monthNumber='),source.indexOf('function errorText('));
+const code=source.slice(source.indexOf('const monthNumber ='),source.indexOf('function errorText('));
 (async()=>{
  const els={refresh:{disabled:false,textContent:'↻ Atualizar dados'},'settlement-count':{},'updated-at':{},retry:{addEventListener(){}}};
  let resolveRead,calls=0,notice='',seenDebt=5333,seenView;
@@ -45,8 +45,8 @@ const code=source.slice(source.indexOf('const monthNumber='),source.indexOf('fun
 
 
 {
- const controls=source.slice(source.indexOf('function renderFinancialPeriod('),source.indexOf('  function render(){'));
- const helpers=source.slice(source.indexOf('const monthNumber='),source.indexOf('let loadSequence='));
+ const controls=source.slice(source.indexOf('function renderFinancialPeriod('),source.indexOf('  function render() {'));
+ const helpers=source.slice(source.indexOf('const monthNumber ='),source.indexOf('let loadSequence ='));
  const button=n=>{const label={};return {dataset:{monthOffset:n},querySelector:()=>label,setAttribute:(_,v)=>{label.pressed=v}}};
  const buttons=[button('0'),button('1')],period={querySelectorAll:()=>buttons};
  const other={selected:false,label:{},classList:{toggle:(_,x)=>{other.selected=x}},querySelector:()=>other.label};

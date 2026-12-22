@@ -33,7 +33,15 @@
       "../../nucleo.py": "python/nucleo.py",
       "../../apresentacao.py": "python/apresentacao.py",
       "../../aulas.py": "python/aulas.py",
-      "../../servicos.py": "python/servicos.py"
+      "../../servicos.py": "python/servicos.py",
+      "../../aulas_calendario.py": "python/aulas_calendario.py",
+      "../../aulas_operacoes.py": "python/aulas_operacoes.py",
+      "../../planejamento_normalizacao.py": "python/planejamento_normalizacao.py",
+      "../../planejamento_calculo.py": "python/planejamento_calculo.py",
+      "../../validacao.py": "python/validacao.py",
+      "../../backups.py": "python/backups.py",
+      "../../consultas.py": "python/consultas.py",
+      "../../extrato.py": "python/extrato.py"
     }
   }
 }
