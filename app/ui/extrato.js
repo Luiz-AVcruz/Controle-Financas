@@ -111,10 +111,11 @@
         return `<section class="panel panel-pad" data-row="${i}">
       <div class="primary-text">${esc(l.descricao)}</div><div class="sub-text">${esc(deps.dateLabel(l.data))} · ${deps.cents(l.valor_centavos)}</div>
       ${l.existente ? `<p class="muted">Este identificador já foi conciliado.${l.conflito ? ' A data ou o valor mudou. Manter preserva o registro anterior sem vincular a nova linha.' : ''}</p>` : ''}
+      ${l.revisar_fitid ? '<p class="muted">Outra linha com o mesmo identificador já foi conciliada. Confira se esta é uma cobrança diferente antes de classificar.</p>' : ''}
       ${l.candidatos.length ? '<p class="muted">Há vínculos possíveis. Confira o lançamento antes de criar uma nova despesa.</p>' : ''}
       <div class="form-fields"><label class="field"><span>Classificação</span><select data-action required>${optionList(l)}</select></label>
       ${l.candidatos.length ? `<label class="field" data-field="registro" hidden><span>Lançamento correspondente</span><select data-record required><option value="">Escolha o lançamento</option>${l.candidatos.map((c) => `<option value="${esc(c.id)}">${esc(c.descricao)} · ${esc(c.tipo)}</option>`).join('')}</select></label>` : ''}
-      ${l.valor_centavos < 0 ? '<label class="field" data-field="pessoal" hidden><span>Sua parte (deixe vazio se desconhecida)</span><input data-personal inputmode="decimal" placeholder="R$ 0,00"></label>' : ''}</div>
+      <label class="field" data-field="pessoal" hidden><span>Sua parte (deixe vazio se desconhecida)</span><input data-personal inputmode="decimal" placeholder="R$ 0,00"></label></div>
     </section>`;
       })
       .join('');
@@ -148,7 +149,7 @@
         link.querySelector('select').disabled = link.hidden;
       }
       if (personal) {
-        personal.hidden = action !== 'despesa';
+        personal.hidden = !['despesa', 'reembolso'].includes(action);
         personal.querySelector('input').disabled = personal.hidden;
       }
       const valid = deps.validOfxShare(personal?.querySelector('input'), line.valor_centavos);

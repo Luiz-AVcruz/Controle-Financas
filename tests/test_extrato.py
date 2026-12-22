@@ -69,6 +69,36 @@ class ExtratoTest(unittest.TestCase):
         self.aplicar(outra, [{'acao': 'manter'}])
         self.assertEqual(sum(r['tipo'] == 'cobranca' for r in self.base.exportar()['registros'].values()), 1)
 
+    def test_reembolso_registra_a_parte_pessoal(self):
+        l = self.revisar([('CREDIT', '20261204', '50.00', 'r1', 'Loja'), ('CREDIT', '20261205', '20.00', 'r2', 'Outra loja')])
+        with self.assertRaisesRegex(ValueError, 'parte pessoal do reembolso'):
+            self.aplicar(l, [{'acao': 'reembolso', 'pessoal_centavos': 5001}, {'acao': 'pendente'}])
+        self.aplicar(l, [{'acao': 'reembolso', 'pessoal_centavos': 3000}, {'acao': 'reembolso'}])
+        mes = self.base.mes('2026-12')
+        self.assertEqual((mes['ajustes_centavos'], mes['terceiros_centavos']), (-3000, -2000))
+        self.assertEqual([x['descricao'] for x in mes['fora_do_total']], ['Outra loja'])
+
+    def test_fitid_repetido_no_mesmo_extrato_identifica_cada_linha(self):
+        pix = ('DEBIT', '20261203', '-10.00', 'repetido', 'Pix')
+        tarifa = ('DEBIT', '20261203', '-0.38', 'repetido', 'Tarifa do Pix')
+        self.aplicar(self.revisar([pix, tarifa]), [{'acao': 'despesa', 'pessoal_centavos': 1000}, {'acao': 'ignorar'}])
+        self.assertEqual(self.base.mes('2026-12')['total_conhecido_centavos'], 1000)
+        self.assertTrue(revisar_extrato(self.base, self.arquivo)['ja_importado'])
+        for linhas in ([pix], [tarifa]):
+            linha = self.revisar(linhas)['linhas'][0]
+            self.assertTrue(linha['existente'])
+            self.assertFalse(linha['conflito'])
+
+    def test_fitid_repetido_depois_reconhece_a_linha_ja_conciliada(self):
+        pix = ('DEBIT', '20261203', '-10.00', 'repetido', 'Pix')
+        self.aplicar(self.revisar([pix]), [{'acao': 'despesa', 'pessoal_centavos': 1000}])
+        l = self.revisar([('DEBIT', '20261203', '-0.38', 'repetido', 'Tarifa do Pix'), pix])
+        self.assertEqual([bool(x['existente']) for x in l['linhas']], [False, True])
+        self.assertEqual([x['revisar_fitid'] for x in l['linhas']], [True, False])
+        self.aplicar(l, [{'acao': 'despesa', 'pessoal_centavos': 38}, {'acao': 'manter'}])
+        self.assertEqual(self.base.mes('2026-12')['total_conhecido_centavos'], 1038)
+        self.assertTrue(revisar_extrato(self.base, self.arquivo)['ja_importado'])
+
     def test_linha_pendente_pode_ser_reavaliada_no_mesmo_arquivo(self):
         l = self.revisar([('DEBIT', '20261203', '-12.50', 'a', 'Mercado'), ('CREDIT', '20261204', '15.00', 'b', 'Entrada')])
         self.aplicar(l, [{'acao': 'pendente'}, {'acao': 'renda'}])

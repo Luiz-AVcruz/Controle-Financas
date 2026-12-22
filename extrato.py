@@ -1,5 +1,6 @@
 """Conciliação revisável de extratos bancários OFX."""
 
+from collections import Counter
 from pathlib import Path
 import datetime as dt
 import hashlib
@@ -8,6 +9,16 @@ import re
 
 from nucleo import exigir, canon, inteiro
 from ofx import ler_ofx, identidade_ofx
+
+
+def _diverge(snapshot, linha):
+    """Compara a linha com o que foi guardado na conciliação anterior."""
+    valor = snapshot.get("valor_centavos")
+    if snapshot.get("_tipo") in ("cobranca", "ajuste") and inteiro(valor):
+        valor = -valor
+    return ("data" in snapshot and snapshot["data"] != linha["data"]) or (
+        type(valor) is int and valor != linha["valor_centavos"]
+    )
 
 
 def revisar_extrato(b, caminho):
@@ -52,27 +63,37 @@ def revisar_extrato(b, caminho):
             indice.setdefault((d["data"], valor), []).append(
                 {"id": rid, "tipo": reg["tipo"], "descricao": d["descricao"]}
             )
+        fitids = Counter(linha["fitid"] for linha in doc["transacoes"])
+        reconhecidos = set()
         linhas = []
         for linha in doc["transacoes"]:
             identidade = identidade_ofx(doc, linha)
             fitid_hash = hashlib.sha256(linha["fitid"].encode()).hexdigest()
             chave = hashlib.sha256((doc["conta_hash"] + "|" + fitid_hash).encode()).hexdigest()
-            processado = processados.get(chave)
+            propria = hashlib.sha256((chave + "|" + identidade).encode()).hexdigest()
+            repetido = fitids[linha["fitid"]] > 1
+            revisar_fitid = False
+            processado = processados.get(propria)
+            if processado:
+                chave = propria
+            else:
+                processado = processados.get(chave)
+                if (
+                    repetido
+                    and processado
+                    and (processado[0] in reconhecidos or _diverge(processado[1], linha))
+                ):
+                    processado = None
+                    revisar_fitid = True
+                # O banco repetiu o FITID em movimentos distintos. Cada linha recebe uma chave própria.
+                if repetido and not processado:
+                    chave = propria
             existente, snapshot = processado if processado else (None, {})
+            if existente:
+                reconhecidos.add(existente)
             valor = linha["valor_centavos"]
             candidatos = indice.get((linha["data"], valor), [])
-            valor_antigo = snapshot.get("valor_centavos")
-            if snapshot.get("_tipo") in ("cobranca", "ajuste") and inteiro(valor_antigo):
-                valor_antigo = -valor_antigo
-            conflito = bool(
-                existente
-                and (
-                    "data" in snapshot
-                    and snapshot.get("data") != linha["data"]
-                    or type(valor_antigo) is int
-                    and valor_antigo != valor
-                )
-            )
+            conflito = bool(existente and _diverge(snapshot, linha))
             linhas.append(
                 dict(
                     linha,
@@ -81,6 +102,7 @@ def revisar_extrato(b, caminho):
                     existente=existente,
                     candidatos=candidatos,
                     conflito=conflito,
+                    revisar_fitid=revisar_fitid,
                 )
             )
         completa = doc["sha256"] in fontes and all(x["existente"] and not x["conflito"] for x in linhas)
@@ -265,22 +287,28 @@ def preparar_extrato(b, caminho, pedido):
             rendas += 1
         elif acao == "reembolso":
             exigir(valor > 0, "Devolução deve ser uma entrada de dinheiro.")
-            itens.append(
-                dict(
-                    id="tx-" + identidade,
-                    tipo="ajuste",
-                    dados=dict(
-                        descricao=linha["descricao"],
-                        data=linha["data"],
-                        meio="direto",
-                        moeda="BRL",
-                        valor_centavos=-valor,
-                        natureza="estorno",
-                        evidencia="documentada",
-                        origens=[origem],
-                    ),
-                )
+            pessoal = escolha.get("pessoal_centavos")
+            exigir(
+                pessoal is None or (inteiro(pessoal) and 0 <= pessoal <= valor),
+                "Confira a parte pessoal do reembolso.",
             )
+            dados = dict(
+                descricao=linha["descricao"],
+                data=linha["data"],
+                meio="direto",
+                moeda="BRL",
+                valor_centavos=-valor,
+                pessoal_centavos=None if pessoal is None else -pessoal,
+                natureza="estorno",
+                evidencia="documentada",
+                origens=[origem],
+            )
+            if pessoal is not None:
+                dados.update(
+                    contexto="Responsabilidade confirmada na revisão do extrato",
+                    origens_contexto=[origem_decisao],
+                )
+            itens.append(dict(id="tx-" + identidade, tipo="ajuste", dados=dados))
             reembolsos += 1
         elif acao == "pendente":
             continue

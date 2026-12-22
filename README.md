@@ -60,7 +60,7 @@ A prévia permite associar linhas a registros manuais e cobranças previstas. O 
 
 ## Importar um extrato de conta
 
-Em **Lançamentos → Importar → Importar extrato**, escolha um OFX de conta em reais, UTF-8, até 16 MiB. Revise cada linha. Quando já existir um lançamento compatível com a data e o valor, use **Vincular a lançamento** e escolha o registro correspondente para evitar duplicação. Deixe a parte pessoal em branco se ainda for desconhecida. Transferências entre contas, pagamentos de fatura e devoluções de dívida ficam fora dos totais. Uma devolução de dívida não dá baixa automática em acertos.
+Em **Lançamentos → Importar → Importar extrato**, escolha um OFX de conta em reais, UTF-8, até 16 MiB. Revise cada linha. Quando já existir um lançamento compatível com a data e o valor, use **Vincular a lançamento** e escolha o registro correspondente para evitar duplicação. Informe sua parte nas despesas e nos reembolsos, ou deixe em branco se ainda for desconhecida. Transferências entre contas, pagamentos de fatura e devoluções de dívida ficam fora dos totais. Uma devolução de dívida não dá baixa automática em acertos.
 
 O aplicativo compara o identificador da transação (FITID) dentro da conta, incluindo banco e agência quando informados. Confira arquivos que mudam esses campos. Se data ou valor divergirem para o mesmo identificador, manter o registro preserva o valor anterior. Para retomar linhas pendentes, abra o OFX novamente.
 
