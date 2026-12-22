@@ -117,6 +117,15 @@ def _normalizar_adicao(adicao):
     return resultado
 
 
+def _instante(valor):
+    try:
+        instante = dt.datetime.fromisoformat(valor.replace("Z", "+00:00"))
+        exigir(instante.tzinfo is not None, "")
+        return instante.astimezone(dt.timezone.utc).isoformat()
+    except (AttributeError, ValueError, OverflowError):
+        raise ValueError("Momento em que o saldo foi informado inválido") from None
+
+
 def _identidade_alteracao(alteracao):
     if alteracao["escopo"] == "serie":
         return ("serie", alteracao["origem"])
@@ -149,6 +158,8 @@ def validar_cenario(cenario):
         resultado["saldo"] = dict(
             mes=mesval(saldo.get("mes")), inicial_centavos=inicial, renda_mensal_centavos=renda
         )
+        if saldo.get("informado_em") is not None:
+            resultado["saldo"]["informado_em"] = _instante(saldo["informado_em"])
 
     chaves = set()
     for a in resultado["alteracoes"]:

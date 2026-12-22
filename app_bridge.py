@@ -437,6 +437,26 @@ def _gravar_configuracao(arquivo, valor):
             temporario.unlink(missing_ok=True)
 
 
+def _datar_saldo(arquivo, saldo):
+    """Arquivos antigos não guardam quando o saldo foi informado; vale a data da gravação."""
+    exigir(isinstance(saldo, dict), "Configuração de saldo inválida")
+    if saldo.get("informado_em") is None:
+        gravado = dt.datetime.fromtimestamp(arquivo.stat().st_mtime, dt.timezone.utc)
+        saldo = dict(saldo, informado_em=gravado.isoformat())
+    return saldo
+
+
+def _momento_do_saldo(arquivo, saldo):
+    """Mudar só a renda não altera o momento a que o saldo se refere."""
+    try:
+        anterior = _datar_saldo(arquivo, json.loads(arquivo.read_text(encoding="utf-8")))
+        if all(anterior.get(k) == saldo.get(k) for k in ("mes", "inicial_centavos")):
+            return anterior["informado_em"]
+    except (OSError, ValueError, RecursionError):
+        pass
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+
 def _consultar_saldo_base(b, estado, relatorios):
     from planejamento import simular, validar_cenario
 
@@ -452,8 +472,7 @@ def _consultar_saldo_base(b, estado, relatorios):
         )
         return resultado
     try:
-        saldo = json.loads(conteudo)
-        exigir(isinstance(saldo, dict), "Configuração de saldo inválida")
+        saldo = _datar_saldo(arquivo, json.loads(conteudo))
         cenario = validar_cenario(dict(nome="Projeção da base", inicio=saldo.get("mes"), saldo=saldo))
         if cenario["inicio"] >= dt.date.today().isoformat()[:7]:
             resultado["projecao"] = simular(b, cenario, estado=estado, relatorios=relatorios)[
@@ -481,9 +500,10 @@ def planejamento(b, pedido):
             exigir(isinstance(saldo, dict), "Informe o saldo e a renda estimada")
             inicio = mesval(saldo.get("mes"))
             exigir(inicio >= dt.date.today().isoformat()[:7], "Escolha o mês atual ou um futuro")
+            arquivo_saldo = b.db.with_name("saldo-base.json")
+            saldo = dict(saldo, informado_em=_momento_do_saldo(arquivo_saldo, saldo))
             cenario = validar_cenario(dict(nome="Projeção da base", inicio=inicio, saldo=saldo))
             projecao = simular(b, cenario)["saldo_projetado"]
-            arquivo_saldo = b.db.with_name("saldo-base.json")
             if arquivo_saldo.exists():
                 b._backup()
             _gravar_configuracao(arquivo_saldo, cenario["saldo"])

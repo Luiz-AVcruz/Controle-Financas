@@ -21,6 +21,56 @@ def _diverge(snapshot, linha):
     )
 
 
+def _sugerir_acertos(abertos, valor):
+    """Sugere os acertos só quando uma única combinação da mesma pessoa fecha o valor."""
+    opcoes = set()
+    por_pessoa = {}
+    for a in abertos:
+        por_pessoa.setdefault(a["chave_pessoa"], []).append(a)
+        if a["restante_centavos"] == valor:
+            opcoes.add((a["id"],))
+    for acertos in por_pessoa.values():
+        if sum(a["restante_centavos"] for a in acertos) == valor:
+            opcoes.add(tuple(a["id"] for a in acertos))
+    return list(opcoes.pop()) if len(opcoes) == 1 else []
+
+
+def _acertos_da_linha(acertos, linha):
+    """Acertos em aberto e baixas já registradas que podem corresponder à linha."""
+    valor = abs(linha["valor_centavos"])
+    sentido = "a_receber" if linha["valor_centavos"] > 0 else "a_pagar"
+    abertos = []
+    grupos = {}
+    for a in acertos:
+        if a["sentido"] != sentido:
+            continue
+        if a["restante_centavos"] > 0:
+            abertos.append(a)
+        for baixa in a["liquidacoes"]:
+            conciliada = any("; FITID chave OFX " in o.get("localizador", "") for o in baixa["origens"])
+            if not baixa.get("anulado") and not conciliada:
+                grupos.setdefault((a["chave_pessoa"], baixa["data"]), []).append((a, baixa))
+    dia = dt.date.fromisoformat(linha["data"])
+    baixas = [
+        {
+            "ids": [baixa["id"] for _, baixa in itens],
+            "pessoa": itens[0][0]["pessoa"],
+            "data": data,
+            "descricoes": [a["descricao"] for a, _ in itens],
+        }
+        for (_, data), itens in grupos.items()
+        if sum(baixa["valor_centavos"] for _, baixa in itens) == valor
+        and abs((dt.date.fromisoformat(data) - dia).days) <= 5
+    ]
+    return {
+        "baixas": baixas,
+        "acertos": [
+            {k: a.get(k) for k in ("id", "pessoa", "descricao", "data", "restante_centavos")} for a in abertos
+        ],
+        "sugestao_acertos": [] if baixas else _sugerir_acertos(abertos, valor),
+    }
+
+
 def revisar_extrato(b, caminho):
     doc = ler_ofx(caminho)
     exigir(doc["tipo"] == "conta", "Escolha um OFX de conta, não de cartão.")
@@ -63,6 +113,7 @@ def revisar_extrato(b, caminho):
             indice.setdefault((d["data"], valor), []).append(
                 {"id": rid, "tipo": reg["tipo"], "descricao": d["descricao"]}
             )
+        acertos = b._acertos(rs=rs)["registros"]
         fitids = Counter(linha["fitid"] for linha in doc["transacoes"])
         reconhecidos = set()
         linhas = []
@@ -103,6 +154,7 @@ def revisar_extrato(b, caminho):
                     candidatos=candidatos,
                     conflito=conflito,
                     revisar_fitid=revisar_fitid,
+                    **_acertos_da_linha([] if existente else acertos, linha),
                 )
             )
         completa = doc["sha256"] in fontes and all(x["existente"] and not x["conflito"] for x in linhas)
@@ -157,6 +209,10 @@ def preparar_extrato(b, caminho, pedido):
     processados = set()
     usados = set()
     despesas = rendas = devolucoes = reembolsos = transferencias = pagamentos = 0
+    baixas_vinculadas = acertos_baixados = valor_baixado = 0
+    abertos = {a["id"]: a for a in b._acertos(rs=rs)["registros"]}
+    restantes = {id_: a["restante_centavos"] for id_, a in abertos.items()}
+    quitados = {}
     for linha, escolha in zip(leitura["linhas"], escolhas):
         exigir(isinstance(escolha, dict), "Decisão de importação inválida.")
         acao = escolha.get("acao")
@@ -214,8 +270,69 @@ def preparar_extrato(b, caminho, pedido):
                     motivo="Conciliação de extrato OFX",
                 )
             )
-        elif acao in ("transferencia", "pagamento", "devolucao", "ignorar"):
+        elif acao in ("transferencia", "pagamento", "devolucao", "ignorar", "acerto", "baixa"):
+            if acao == "baixa":
+                ids = escolha.get("baixas")
+                exigir(
+                    ids in [g["ids"] for g in linha["baixas"]] and not usados & set(ids),
+                    "Escolha uma baixa compatível para vincular.",
+                )
+                usados.update(ids)
+                for id_ in ids:
+                    r = rs[id_]
+                    itens.append(
+                        dict(
+                            id=id_,
+                            tipo="liquidacao_acerto",
+                            dados=dict(r["dados"], origens=[*r["dados"]["origens"], origem]),
+                            versao_esperada=r["versao"],
+                            motivo="Baixa conferida no extrato OFX",
+                        )
+                    )
+                baixas_vinculadas += len(ids)
+            if acao == "acerto":
+                ids = escolha.get("acertos")
+                exigir(
+                    isinstance(ids, list)
+                    and ids
+                    and len(ids) == len({str(i) for i in ids})
+                    and set(map(str, ids)) <= {a["id"] for a in linha["acertos"]},
+                    "Escolha os acertos quitados por este movimento.",
+                )
+                exigir(
+                    len({abertos[i]["chave_pessoa"] for i in ids}) == 1,
+                    "Escolha acertos de uma só pessoa para cada movimento.",
+                )
+                falta = abs(valor)
+                exigir(
+                    sum(restantes[i] for i in ids) >= falta,
+                    "Os acertos escolhidos somam menos que o valor do movimento.",
+                )
+                for n, id_ in enumerate(ids):
+                    parte = min(falta, restantes[id_])
+                    exigir(parte > 0, "Há um acerto a mais: os outros já cobrem o valor do movimento.")
+                    falta -= parte
+                    restantes[id_] -= parte
+                    itens.append(
+                        dict(
+                            id=f"liquidacao-{chave}-{n}",
+                            tipo="liquidacao_acerto",
+                            dados=dict(
+                                acerto=id_,
+                                data=linha["data"],
+                                valor_centavos=parte,
+                                moeda="BRL",
+                                origens=[origem, origem_decisao],
+                            ),
+                        )
+                    )
+                    if restantes[id_] == 0:
+                        quitados[id_] = origem
+                    valor_baixado += parte
+                acertos_baixados += len(ids)
             rotulo = {
+                "acerto": "Acerto com terceiros; baixa registrada no acerto, sem renda ou despesa",
+                "baixa": "Acerto com terceiros; vinculado a baixa já registrada",
                 "transferencia": "Transferência entre contas; excluída dos totais",
                 "pagamento": "Pagamento; excluído dos totais",
                 "devolucao": "Devolução de dívida/reembolso de terceiros; excluída sem baixa ou renda",
@@ -314,8 +431,19 @@ def preparar_extrato(b, caminho, pedido):
             continue
         else:
             raise ValueError(
-                "Classifique a linha como despesa, renda, reembolso, devolução, transferência, pagamento, vínculo, ignorar ou pendente."
+                "Classifique a linha como despesa, renda, reembolso, acerto, devolução, transferência, pagamento, vínculo, ignorar ou pendente."
             )
+    for id_, origem in quitados.items():
+        dados = rs[id_]["dados"]
+        itens.append(
+            dict(
+                id=id_,
+                tipo="acerto",
+                dados=dict(dados, situacao="acertado", origens=[*dados["origens"], origem]),
+                versao_esperada=rs[id_]["versao"],
+                motivo="Quitação conferida no extrato OFX",
+            )
+        )
     itens.append(
         dict(
             id=declaracao,
@@ -342,6 +470,9 @@ def preparar_extrato(b, caminho, pedido):
         "rendas": rendas,
         "reembolsos": reembolsos,
         "devolucoes_excluidas": devolucoes,
+        "acertos_baixados": acertos_baixados,
+        "valor_baixado_centavos": valor_baixado,
+        "baixas_vinculadas": baixas_vinculadas,
         "transferencias_excluidas": transferencias,
         "pendentes": sum(e.get("acao") == "pendente" for e in escolhas),
         "novas_despesas_centavos": sum(

@@ -123,6 +123,7 @@ window.FinancasPlanejamentoApresentacao = (() => {
       }
     </section>`;
   }
+  const diaLocal = (instante) => new Date(instante).toLocaleDateString('pt-BR');
   function renderBalance(saldo, parametros, formato, disabled = '', base = false, avisos = []) {
     const { esc, cents } = formato;
     const vencido = parametros && !saldo;
@@ -141,7 +142,8 @@ window.FinancasPlanejamentoApresentacao = (() => {
           ? `
         ${saldo.primeiro_negativo ? `<p class="plan-balance-status"><strong class="amount-negative">Primeiro mês no negativo: ${esc(mesNome(saldo.primeiro_negativo))}</strong></p>` : ''}
         <p class="muted">Saldo inicial de ${cents(saldo.inicial_centavos)} · Renda líquida estimada de ${cents(saldo.renda_mensal_centavos)} por mês.</p>
-        <p class="muted">A projeção desconta os gastos integrais. Acertos entram na data da baixa. Os anteriores ao período devem estar no saldo inicial.</p>
+        <p class="muted">A parte de terceiros conta como gasto até a baixa do acerto. Depois, o valor recebido abate o mês da despesa.${saldo.informado_em ? ` O saldo inicial foi informado em ${esc(diaLocal(saldo.informado_em))}. Baixas feitas até então já devem estar nele.` : ' Baixas anteriores ao período devem estar no saldo inicial.'}</p>
+        ${saldo.a_receber_centavos ? `<p>Ainda falta receber ${cents(saldo.a_receber_centavos)} de cobranças deste período.</p>` : ''}
         ${saldo.meses.at(-1).parcial ? '<p class="muted">Projeção parcial. Há valores ou rateios a confirmar.</p>' : ''}
         ${window.FinancasGraficoMensal.render(pontos, { selecionado: pontos[0].mes, esc, controles: 'balance-graph-value', saldo: true, desabilitado: !!disabled })}
         <p class="horizon-chart-summary"><strong id="balance-graph-value" aria-live="polite">${esc(pontos[0].descricao)}</strong><span>Linha de referência: R$ 0</span></p>

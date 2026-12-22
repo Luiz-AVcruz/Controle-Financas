@@ -3,6 +3,7 @@ import copy
 import datetime as dt
 import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 import tarfile
@@ -113,6 +114,81 @@ class PlanejamentoTest(unittest.TestCase):
         cenario = dict(nome='Futuro', inicio=futuro, saldo=dict(saldo, mes=futuro))
         self.assertEqual(self.simular(cenario)['saldo_projetado']['meses'][0]['saldo_centavos'], 10000)
 
+    def cobranca_de_terceiro(self, rid, valor, pessoal, vencimento, pessoa='Colega'):
+        origem = [dict(fonte='fonte-' + rid, localizador='Sintético')]
+        self.b.aplicar(dict(id='lote-' + rid, registros=[
+            dict(id='fonte-' + rid, tipo='fonte', dados=dict(
+                natureza='declaracao', data=self.data(), texto='Sintético ' + rid)),
+            dict(id=rid, tipo='cobranca', dados=dict(
+                descricao='Jantar', data=self.data(), vencimento=vencimento, meio='cartao', moeda='BRL',
+                valor_centavos=valor, pessoal_centavos=pessoal, evidencia='informada', origens=origem,
+                contexto='Rateio sintético', origens_contexto=origem)),
+            dict(id='acerto-' + rid, tipo='acerto', dados=dict(
+                descricao='Jantar', pessoa=pessoa, data=self.data(), valor_centavos=valor - pessoal,
+                moeda='BRL', sentido='a_receber', situacao='pendente', cobranca=rid, origens=origem)),
+        ]))
+        return 'acerto-' + rid
+
+    def dar_baixa(self, acerto, valor, data=None):
+        versao = self.b.exportar()['registros'][acerto]['versao']
+        self.b.aplicar(preparar(self.b, dict(operacao='liquidar', id=acerto, versao=versao, motivo='Pagou',
+                                             valor_centavos=valor, data=data or self.data()))['lote'])
+
+    def test_parte_de_terceiro_e_gasto_ate_a_baixa_e_depois_abate_o_mes_da_despesa(self):
+        inicio = self.mes(self.proximo_mes)
+        seguinte = self.somar_mes(self.proximo_mes, 1)
+        primeira = self.cobranca_de_terceiro('jantar', 10000, 4000, self.proximo_mes.isoformat())
+        segunda = self.cobranca_de_terceiro('almoco', 5000, 1000, seguinte.isoformat())
+        planejamento(self.b, dict(acao='salvar_saldo_base', saldo=dict(
+            mes=inicio, inicial_centavos=20000, renda_mensal_centavos=0)))
+
+        def projecao():
+            return consultar(self.b, inicio)['saldo_base']['projecao']
+
+        antes = projecao()
+        self.assertEqual([m['saldo_centavos'] for m in antes['meses'][:2]], [10000, 5000])
+        self.assertEqual(antes['a_receber_centavos'], 10000)
+        self.dar_baixa(primeira, 2500)
+        self.dar_baixa(segunda, 4000)
+        depois = projecao()
+        self.assertEqual([m['recebido_centavos'] for m in depois['meses'][:3]], [2500, 4000, 0])
+        self.assertEqual([m['gasto_centavos'] for m in depois['meses'][:2]], [10000, 5000])
+        self.assertEqual([m['saldo_centavos'] for m in depois['meses'][:2]], [12500, 11500])
+        self.assertEqual(depois['a_receber_centavos'], 3500)
+
+    def test_baixa_anterior_ao_saldo_informado_nao_conta_duas_vezes(self):
+        inicio = self.mes(self.proximo_mes)
+        acerto = self.cobranca_de_terceiro('jantar', 10000, 4000, self.proximo_mes.isoformat())
+        self.dar_baixa(acerto, 1000)
+        self.dar_baixa(acerto, 1000, self.data(-3))
+        saldo = dict(mes=inicio, inicial_centavos=20000, renda_mensal_centavos=0)
+
+        def recebido():
+            return consultar(self.b, inicio)['saldo_base']['projecao']['meses'][0]['recebido_centavos']
+
+        planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        self.assertEqual(recebido(), 0)
+        self.dar_baixa(acerto, 500)
+        self.dar_baixa(acerto, 700, self.data(-3))
+        self.assertEqual(recebido(), 500)
+        # Mudar só a renda preserva a data do saldo; informar outro saldo a renova.
+        planejamento(self.b, dict(acao='salvar_saldo_base', saldo=dict(saldo, renda_mensal_centavos=100)))
+        self.assertEqual(recebido(), 500)
+        planejamento(self.b, dict(acao='salvar_saldo_base', saldo=dict(saldo, inicial_centavos=20500)))
+        self.assertEqual(recebido(), 0)
+
+    def test_saldo_sem_data_usa_a_gravacao_do_arquivo(self):
+        inicio = self.mes(self.proximo_mes)
+        acerto = self.cobranca_de_terceiro('jantar', 10000, 4000, self.proximo_mes.isoformat())
+        self.dar_baixa(acerto, 6000, self.data(-1))
+        arquivo = self.b.db.with_name('saldo-base.json')
+        arquivo.write_text(json.dumps(dict(mes=inicio, inicial_centavos=20000, renda_mensal_centavos=0)))
+        for dias, esperado in ((3, 6000), (0, 0)):
+            instante = (dt.datetime.now() - dt.timedelta(days=dias)).timestamp()
+            os.utime(arquivo, (instante, instante))
+            meses = consultar(self.b, inicio)['saldo_base']['projecao']['meses']
+            self.assertEqual(meses[0]['recebido_centavos'], esperado)
+
     def test_saldo_da_visao_geral_fica_separado_de_novos_gastos_simulados(self):
         self.compromisso(valor=15000, pessoal=10000)
         inicio = self.mes(self.proximo_mes)
@@ -148,9 +224,11 @@ class PlanejamentoTest(unittest.TestCase):
                 membros = [m for m in backup.getmembers() if m.name.endswith('/saldo-base.json')]
                 preservou |= any(backup.extractfile(m).read() == original for m in membros)
         self.assertTrue(preservou)
-        self.assertEqual(atualizado['parametros'], saldo)
+        parametros = atualizado['parametros']
+        self.assertEqual({k: parametros[k] for k in saldo}, saldo)
+        self.assertTrue(parametros['informado_em'])
         self.assertEqual(atualizado['avisos'], [])
-        self.assertEqual(consultar(self.b, self.mes(self.proximo_mes))['saldo_base']['parametros'], saldo)
+        self.assertEqual(consultar(self.b, self.mes(self.proximo_mes))['saldo_base']['parametros'], parametros)
 
     def test_saldo_ilegivel_ou_fora_dos_limites_permite_consulta_e_exige_backup(self):
         arquivo = self.b.db.with_name('saldo-base.json')

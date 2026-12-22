@@ -294,6 +294,45 @@ def _estornos_antecipados(rs):
     return ajuste
 
 
+def _acertos_no_caixa(b, rs, auditoria, saldo, inicio):
+    """Soma as baixas no mês da despesa ligada, sem repetir o que já estava no saldo inicial.
+
+    Antes da baixa, a parte de terceiros continua no gasto integral. Uma baixa anterior ao
+    período só entra quando foi feita depois de o saldo ser informado.
+    """
+    informado = saldo.get("informado_em")
+    if informado:
+        informado = dt.datetime.fromisoformat(informado).astimezone()
+    registradas = {}
+    for evento in auditoria:
+        registradas.setdefault(evento["registro"], evento["instante"])
+
+    def fora_do_saldo(id_, data):
+        if data[:7] >= inicio:
+            return True
+        if not informado:
+            return False
+        dia = informado.date().isoformat()
+        return data > dia or (
+            data == dia and id_ in registradas and dt.datetime.fromisoformat(registradas[id_]) > informado
+        )
+
+    totais = {"a_receber": {}, "a_pagar": {}}
+    em_aberto = 0
+    for acerto in b._acertos(rs=rs)["registros"]:
+        cobranca = rs[acerto["cobranca"]]["dados"] if "cobranca" in acerto else {}
+        mes_despesa = (cobranca.get("vencimento") or cobranca.get("data") or "")[:7]
+        if acerto["sentido"] == "a_receber" and mes_despesa >= inicio:
+            em_aberto += acerto["restante_centavos"]
+        por_mes = totais[acerto["sentido"]]
+        for baixa in acerto["liquidacoes"]:
+            if baixa.get("anulado") or not fora_do_saldo(baixa["id"], baixa["data"]):
+                continue
+            mes = max(baixa["data"][:7], mes_despesa, inicio)
+            por_mes[mes] = por_mes.get(mes, 0) + baixa["valor_centavos"]
+    return totais["a_receber"], totais["a_pagar"], em_aberto
+
+
 def simular(b, cenario, *, estado=None, relatorios=None):
     """Compara fatos e previsões da base com cenário, sem escrever nela.
 
@@ -420,18 +459,7 @@ def simular(b, cenario, *, estado=None, relatorios=None):
     projecao_saldo = None
     if saldo and saldo["mes"] == inicio:
         ajustes = _estornos_antecipados(rs)
-        recebidos = {}
-        pagos = {}
-        for registro in rs.values():
-            movimento = registro["dados"]
-            if registro["tipo"] != "liquidacao_acerto" or movimento.get("anulado"):
-                continue
-            acerto = rs[movimento["acerto"]]["dados"]
-            if acerto.get("anulado"):
-                continue
-            mes = movimento["data"][:7]
-            totais = recebidos if acerto["sentido"] == "a_receber" else pagos
-            totais[mes] = totais.get(mes, 0) + movimento["valor_centavos"]
+        recebidos, pagos, em_aberto = _acertos_no_caixa(b, rs, snapshot["auditoria"], saldo, inicio)
 
         acumulado = saldo["inicial_centavos"]
         primeiro_negativo = None
@@ -457,7 +485,12 @@ def simular(b, cenario, *, estado=None, relatorios=None):
                     parcial=parcial,
                 )
             )
-        projecao_saldo = dict(**saldo, meses=linhas_saldo, primeiro_negativo=primeiro_negativo)
+        projecao_saldo = dict(
+            **saldo,
+            meses=linhas_saldo,
+            primeiro_negativo=primeiro_negativo,
+            a_receber_centavos=em_aberto,
+        )
 
     return {
         "meses": resultado_meses,

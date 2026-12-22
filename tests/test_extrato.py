@@ -50,6 +50,64 @@ class ExtratoTest(unittest.TestCase):
         self.assertEqual(p['resumo']['rendas'], 0)
         self.assertFalse(any(r['tipo'] in ('ajuste', 'renda', 'liquidacao_acerto') for r in p['lote']['registros']))
 
+    def criar_acertos(self, *acertos):
+        origem = [{'fonte': 'fonte-acertos', 'localizador': 'Sintético'}]
+        self.base.aplicar({'id': 'acertos', 'registros': [
+            {'id': 'fonte-acertos', 'tipo': 'fonte', 'dados': {
+                'natureza': 'declaracao', 'data': '2026-12-01', 'texto': 'Acertos sintéticos'}},
+            *({'id': id_, 'tipo': 'acerto', 'dados': {
+                'descricao': id_, 'pessoa': pessoa, 'valor_centavos': valor, 'moeda': 'BRL',
+                'sentido': sentido, 'situacao': 'pendente', 'origens': origem}}
+              for id_, pessoa, valor, sentido in acertos)]})
+
+    def test_extrato_da_baixa_nos_acertos_escolhidos(self):
+        self.criar_acertos(('a1', 'Colega', 3000, 'a_receber'), ('a2', 'Colega', 2000, 'a_receber'),
+                           ('b1', 'Vizinha', 9000, 'a_receber'), ('c1', 'Colega', 1500, 'a_pagar'))
+        l = self.revisar([('CREDIT', '20261204', '50.00', 'x', 'Pix de colega'),
+                          ('CREDIT', '20261205', '40.00', 'y', 'Pix de vizinha'),
+                          ('DEBIT', '20261206', '-15.00', 'z', 'Pix para colega')])
+        self.assertEqual([x['sugestao_acertos'] for x in l['linhas']], [['a1', 'a2'], [], ['c1']])
+        baixa = lambda *ids: {'acao': 'acerto', 'acertos': list(ids)}
+        for escolha, erro in ((baixa('a1'), 'somam menos'), (baixa('a1', 'b1'), 'uma só pessoa'),
+                              (baixa(), 'Escolha os acertos'), (baixa('c1'), 'Escolha os acertos'),
+                              (baixa('a1', 'a1'), 'Escolha os acertos')):
+            with self.assertRaisesRegex(ValueError, erro):
+                self.aplicar(l, [escolha, baixa('b1'), baixa('c1')])
+        p = self.aplicar(l, [baixa('a1', 'a2'), baixa('b1'), baixa('c1')])
+        self.assertEqual((p['resumo']['acertos_baixados'], p['resumo']['valor_baixado_centavos']), (4, 10500))
+        self.assertFalse(any(r['tipo'] in ('renda', 'cobranca', 'ajuste') for r in p['lote']['registros']))
+        restantes = {a['id']: a['restante_centavos'] for a in self.base.acertos()['registros']}
+        self.assertEqual(restantes, {'a1': 0, 'a2': 0, 'b1': 5000, 'c1': 0})
+        self.assertTrue(revisar_extrato(self.base, self.arquivo)['ja_importado'])
+
+    def test_dois_movimentos_nao_quitam_o_mesmo_acerto_duas_vezes(self):
+        self.criar_acertos(('a1', 'Colega', 3000, 'a_receber'))
+        l = self.revisar([('CREDIT', '20261204', '20.00', 'x', 'Pix'), ('CREDIT', '20261205', '10.00', 'y', 'Pix')])
+        baixa = {'acao': 'acerto', 'acertos': ['a1']}
+        self.aplicar(l, [baixa, baixa])
+        self.assertEqual(self.base.acertos()['registros'][0]['restante_centavos'], 0)
+        outro = self.revisar([('CREDIT', '20261206', '30.00', 'w', 'Pix')])
+        self.assertEqual(outro['linhas'][0]['acertos'], [])
+
+    def test_baixa_feita_no_app_e_vinculada_sem_repetir(self):
+        from app_bridge import preparar
+        self.criar_acertos(('a1', 'Colega', 3000, 'a_receber'), ('a2', 'Colega', 2000, 'a_receber'))
+        for id_, valor in (('a1', 3000), ('a2', 2000)):
+            self.base.aplicar(preparar(self.base, {'operacao': 'liquidar', 'id': id_, 'versao': 1, 'motivo': 'Pagou',
+                                                  'valor_centavos': valor, 'data': '2026-12-04'})['lote'])
+        l = self.revisar([('CREDIT', '20261205', '50.00', 'x', 'Pix'), ('CREDIT', '20261205', '50.00', 'y', 'Pix')])
+        grupo, = l['linhas'][0]['baixas']
+        escolha = {'acao': 'baixa', 'baixas': grupo['ids']}
+        with self.assertRaisesRegex(ValueError, 'baixa compatível'):
+            self.aplicar(l, [escolha, escolha])
+        p = self.aplicar(l, [escolha, {'acao': 'pendente'}])
+        self.assertEqual((p['resumo']['baixas_vinculadas'], p['resumo']['valor_baixado_centavos']), (2, 0))
+        acertos = self.base.acertos()['registros']
+        self.assertEqual([(a['liquidado_centavos'], len(a['liquidacoes'])) for a in acertos], [(3000, 1), (2000, 1)])
+        outra = revisar_extrato(self.base, self.arquivo)
+        self.assertEqual([(bool(x['existente']), x['conflito'], x['baixas']) for x in outra['linhas']],
+                         [(True, False, []), (False, False, [])])
+
     def test_fitid_mesma_conta_deduplica_mesmo_com_descricao_diferente(self):
         l = self.revisar([('DEBIT', '20261203', '-12.50', 'id-reutilizado', 'Mercado')])
         self.aplicar(l, [{'acao': 'despesa', 'pessoal_centavos': None}])

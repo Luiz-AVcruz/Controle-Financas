@@ -127,3 +127,12 @@ const edited=lessonPlan(period,projected,rates,[[null,lessons[0].items[0]],[]],[
 assert.equal(edited[0].balance,70000);
 assert.equal(edited[1].balance,90000);
 assert.equal(lessonPlan(period,null,rates,[[],[]],[[0,0,0],[0,0,0]])[0].balance,null);
+
+const comData=sandbox.window.FinancasPlanejamento.renderBalance({
+  inicial_centavos:100,renda_mensal_centavos:0,informado_em:'2026-12-10T15:00:00+00:00',a_receber_centavos:777,
+  meses:[{mes:'2027-01',saldo_centavos:50,gasto_centavos:50,recebido_centavos:25,pago_centavos:0}]
+},{},ctx);
+assert.match(comData,/informado em 10\/12\/2026/);
+assert.match(comData,/Ainda falta receber 777/);
+assert.doesNotMatch(renderSaldo([50,0]),/Ainda falta receber|informado em/);
+console.log('Saldo: data informada e valor ainda a receber: aprovados');

@@ -12,7 +12,9 @@
     ['despesa', 'Despesa'],
     ['renda', 'Renda'],
     ['reembolso', 'Reembolso / estorno financeiro'],
-    ['devolucao', 'Devolução de dívida / reembolso de terceiros'],
+    ['acerto', 'Dar baixa em acertos'],
+    ['baixa', 'Vincular a baixa já registrada'],
+    ['devolucao', 'Devolução de dívida, sem dar baixa'],
     ['transferencia', 'Transferência entre contas'],
     ['pagamento', 'Pagamento'],
     ['vincular', 'Vincular a lançamento'],
@@ -48,7 +50,7 @@
       read();
     });
     el('statement-rows').addEventListener('change', (e) => {
-      if (e.target.matches('[data-action], [data-record]')) totals();
+      if (e.target.matches('[data-action], [data-record], [data-settlement], [data-debt]')) totals();
     });
     el('statement-rows').addEventListener('input', (e) => {
       if (e.target.matches('[data-personal]')) totals();
@@ -75,18 +77,65 @@
             'ignorar',
             'pendente',
           ]);
+    if (linha.acertos.length) sinal.add('acerto');
+    if (linha.baixas.length) sinal.add('baixa');
     if (linha.existente) {
       sinal.clear();
       for (const action of ['', 'manter', 'ignorar', 'pendente']) sinal.add(action);
     }
     if (!linha.candidatos.length) sinal.delete('vincular');
+    const inicial =
+      linha.existente && !linha.conflito
+        ? 'manter'
+        : linha.baixas.length === 1
+          ? 'baixa'
+          : linha.sugestao_acertos.length
+            ? 'acerto'
+            : '';
     return acoes
       .filter(([value]) => sinal.has(value))
       .map(
         ([value, label]) =>
-          `<option value="${value}" ${linha.existente && value === 'manter' && !linha.conflito ? 'selected' : ''}>${label}</option>`,
+          `<option value="${value}" ${value && value === inicial ? 'selected' : ''}>${label}</option>`,
       )
       .join('');
+  }
+  const debtInputs = (row) => [...row.querySelectorAll('[data-debt]')];
+  function settlementFields(l) {
+    const baixas = l.baixas.length
+      ? `<label class="field span-2" data-field="baixa" hidden><span>Baixa correspondente</span><select data-settlement required>${l.baixas.length > 1 ? '<option value="">Escolha a baixa</option>' : ''}${l.baixas.map((g, i) => `<option value="${i}">${esc(g.pessoa)} · ${esc(deps.dateLabel(g.data))} · ${esc(g.descricoes.join(', '))}</option>`).join('')}</select></label>`
+      : '';
+    const acertos = l.acertos.length
+      ? `<fieldset class="field span-2 statement-debts" data-field="acerto" hidden><legend>Acertos quitados por este movimento</legend>${l.acertos
+          .map(
+            (a) =>
+              `<label><input type="checkbox" data-debt value="${esc(a.id)}" ${l.sugestao_acertos.includes(a.id) ? 'checked' : ''}> ${esc(a.pessoa)} · ${esc(a.descricao)} · ${deps.cents(a.restante_centavos)}</label>`,
+          )
+          .join('')}<p class="muted" data-debt-total></p></fieldset>`
+      : '';
+    return baixas + acertos;
+  }
+  /* O último acerto escolhido pode ficar com baixa parcial. */
+  function debtState(row, linha) {
+    const chosen = debtInputs(row)
+      .filter((x) => x.checked)
+      .map((x) => linha.acertos.find((a) => a.id === x.value));
+    const total = chosen.reduce((sum, a) => sum + a.restante_centavos, 0),
+      valor = Math.abs(linha.valor_centavos);
+    if (!chosen.length) return { ok: false, texto: 'Escolha ao menos um acerto.' };
+    if (new Set(chosen.map((a) => a.pessoa.trim().toLocaleLowerCase('pt-BR'))).size > 1)
+      return { ok: false, texto: 'Escolha acertos de uma só pessoa.' };
+    if (total < valor)
+      return { ok: false, texto: `Os acertos escolhidos somam ${deps.cents(total)}, menos que o movimento.` };
+    if (total - chosen.at(-1).restante_centavos >= valor)
+      return { ok: false, texto: 'Há um acerto a mais: os outros já cobrem o valor.' };
+    return {
+      ok: true,
+      texto:
+        total === valor
+          ? 'Os acertos escolhidos fecham o valor.'
+          : `Baixa parcial em ${chosen.at(-1).descricao}. Continuam em aberto ${deps.cents(total - valor)}.`,
+    };
   }
   function saveChoices() {
     if (!leitura || !el('statement-rows')) return;
@@ -98,6 +147,10 @@
         action,
         record: row.querySelector('[data-record]')?.value || null,
         personal: row.querySelector('[data-personal]')?.value || '',
+        settlement: row.querySelector('[data-settlement]')?.value || '',
+        debts: debtInputs(row)
+          .filter((x) => x.checked)
+          .map((x) => x.value),
       });
     }
   }
@@ -115,7 +168,7 @@
       ${l.candidatos.length ? '<p class="muted">Há vínculos possíveis. Confira o lançamento antes de criar uma nova despesa.</p>' : ''}
       <div class="form-fields"><label class="field"><span>Classificação</span><select data-action required>${optionList(l)}</select></label>
       ${l.candidatos.length ? `<label class="field" data-field="registro" hidden><span>Lançamento correspondente</span><select data-record required><option value="">Escolha o lançamento</option>${l.candidatos.map((c) => `<option value="${esc(c.id)}">${esc(c.descricao)} · ${esc(c.tipo)}</option>`).join('')}</select></label>` : ''}
-      <label class="field" data-field="pessoal" hidden><span>Sua parte (deixe vazio se desconhecida)</span><input data-personal inputmode="decimal" placeholder="R$ 0,00"></label></div>
+      <label class="field" data-field="pessoal" hidden><span>Sua parte (deixe vazio se desconhecida)</span><input data-personal inputmode="decimal" placeholder="R$ 0,00"></label>${settlementFields(l)}</div>
     </section>`;
       })
       .join('');
@@ -128,6 +181,9 @@
       if (record && saved.record) record.value = saved.record;
       const personal = row.querySelector('[data-personal]');
       if (personal && saved.personal) personal.value = saved.personal;
+      const settlement = row.querySelector('[data-settlement]');
+      if (settlement && saved.settlement) settlement.value = saved.settlement;
+      for (const debt of debtInputs(row)) debt.checked = saved.debts.includes(debt.value);
     }
     totals();
   }
@@ -152,18 +208,43 @@
         personal.hidden = !['despesa', 'reembolso'].includes(action);
         personal.querySelector('input').disabled = personal.hidden;
       }
+      const settlement = row.querySelector('[data-field="baixa"]'),
+        debts = row.querySelector('[data-field="acerto"]');
+      if (settlement) {
+        settlement.hidden = action !== 'baixa';
+        settlement.querySelector('select').disabled = settlement.hidden;
+      }
+      const debt = debts && debtState(row, line);
+      if (debts) {
+        debts.hidden = action !== 'acerto';
+        debts.disabled = debts.hidden;
+        debts.querySelector('[data-debt-total]').textContent = debt.texto;
+      }
       const valid = deps.validOfxShare(personal?.querySelector('input'), line.valor_centavos);
       const complete =
         !!action &&
         action !== 'pendente' &&
         valid &&
-        (action !== 'vincular' || !!link?.querySelector('select').value);
+        (action !== 'vincular' || !!link?.querySelector('select').value) &&
+        (action !== 'baixa' || !!settlement?.querySelector('select').value) &&
+        (action !== 'acerto' || debt.ok);
       row.classList.toggle('ofx-reviewed', somentePendentes && complete);
       if (complete) reviewed++;
       else pending++;
       if (action === 'despesa') expenses += -line.valor_centavos;
       else if (action === 'renda') incomes += line.valor_centavos;
-      else if (['transferencia', 'pagamento', 'devolucao', 'ignorar', 'vincular', 'manter'].includes(action))
+      else if (
+        [
+          'transferencia',
+          'pagamento',
+          'devolucao',
+          'acerto',
+          'baixa',
+          'ignorar',
+          'vincular',
+          'manter',
+        ].includes(action)
+      )
         excluded += 1;
       else if (action === 'reembolso') expenses -= line.valor_centavos;
     }
@@ -215,6 +296,16 @@
         if (registro && !registro.disabled) escolha.registro = registro.value;
         if (pessoal && !pessoal.disabled && pessoal.value.trim())
           escolha.pessoal_centavos = deps.parseMoney(pessoal.value);
+        const linha = leitura.linhas[Number(row.dataset.row)];
+        if (acao === 'baixa')
+          escolha.baixas = linha.baixas[Number(row.querySelector('[data-settlement]').value)].ids;
+        if (acao === 'acerto') {
+          const estado = debtState(row, linha);
+          if (!estado.ok) throw Error(`${linha.descricao}: ${estado.texto}`);
+          escolha.acertos = debtInputs(row)
+            .filter((x) => x.checked)
+            .map((x) => x.value);
+        }
         return escolha;
       });
       if (linhas.some((x) => !x.acao)) throw Error('Classifique cada linha ou deixe-a pendente.');

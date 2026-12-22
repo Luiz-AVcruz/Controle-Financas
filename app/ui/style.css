@@ -192,6 +192,9 @@ td.numeric,th.numeric {text-align:right;font-variant-numeric:tabular-nums}
   padding:8px 9px;background:var(--surface-input);color:var(--text);font-size:13px;
 }
 .span-2 {grid-column:span 2}
+.statement-debts {min-width:0;border:0;padding:0;margin:0}
+.statement-debts label {display:flex;gap:8px;align-items:baseline;padding:4px 0}
+.statement-debts input {width:auto;flex:none}
 .dialog form>.field {margin-top:12px}
 .dialog-actions {display:flex;justify-content:flex-end;gap:8px;margin-top:18px;flex-wrap:wrap}
 .muted {color:var(--muted);font-size:12px}

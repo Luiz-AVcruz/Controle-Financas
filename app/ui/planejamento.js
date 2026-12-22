@@ -372,7 +372,7 @@ window.FinancasPlanejamento = (() => {
           'text',
           'required inputmode="decimal"',
         ) +
-        '<p class="muted span-2">Use o saldo no início do primeiro dia do mês, já com os acertos anteriores. Informe 0 se estiver sem renda. A projeção desconta gastos integrais e considera acertos liquidados no período. Aportes ficam de fora.</p>',
+        '<p class="muted span-2">Informe quanto espera ter no primeiro dia do mês, contando os acertos já recebidos até hoje. Os que forem quitados depois entram sozinhos. Mudar só a renda mantém a data do saldo. Informe renda 0 se estiver sem renda. Aportes ficam de fora.</p>',
       'Calcular saldo',
     );
     const form = dialog.querySelector('form');
@@ -636,6 +636,11 @@ window.FinancasPlanejamento = (() => {
           inicial_centavos: ctx.parseMoney(fd.get('saldo'), true),
           renda_mensal_centavos: ctx.parseMoney(fd.get('renda')),
         };
+        const anterior = cenario.saldo;
+        const mesmoSaldo =
+          anterior?.mes === next.saldo.mes && anterior.inicial_centavos === next.saldo.inicial_centavos;
+        const informado = mesmoSaldo ? anterior.informado_em : new Date().toISOString();
+        if (informado) next.saldo.informado_em = informado;
         month = next.inicio;
       } else if (mode === 'edit') {
         const item = changedItem(dialog.dataset.key),
