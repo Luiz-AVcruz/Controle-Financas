@@ -24,6 +24,25 @@ class DesktopTest(unittest.TestCase):
         self.assertEqual(self.b.mes('2026-12')['total_integral_centavos'],antes['total_integral_centavos'])
         dest=self.b.raiz.parent/'restaurada';restaurar(self.b.backup()['arquivo'],dest)
         self.assertEqual(Base(dest,self.b.backups).acertos(),self.b.acertos())
+    def test_quitar_todos_preserva_direcao_e_bloqueia_previa_vencida(self):
+        pagar=self.acerto('c','Pessoa',4500)
+        pagar['dados']['sentido']='a_pagar'
+        self.b.aplicar(self.lote(self.acerto('a','Pessoa',5334,cobranca='jantar'),
+                                self.acerto('b','Pessoa',1000),pagar))
+        aplicar(self.b,self.pagar(2000)['lote'])
+        pedido=dict(operacao='liquidar_todos',pessoa='Pessoa',sentido='a_receber',
+                    versoes={'a':2,'b':1},data='2026-11-16',motivo='Quitação integral')
+        previa=preparar(self.b,pedido)
+        self.assertEqual(sorted(x['depois']['valor_centavos'] for x in previa['previa']),[1000,3334])
+        self.b.aplicar(dict(id='outro',registros=[self.acerto('d','Outra pessoa',100)]))
+        with self.assertRaises(ValueError):
+            aplicar(self.b,previa['lote'],revisao=previa['revisao'])
+        nova=preparar(self.b,pedido)
+        aplicar(self.b,nova['lote'],revisao=nova['revisao'])
+        self.assertFalse(aplicar(self.b,nova['lote'],revisao=nova['revisao'])['reaplicado'])
+        saldos={x['id']:x['restante_centavos'] for x in self.b.acertos()['registros']}
+        self.assertEqual(saldos,{'a':0,'b':0,'c':4500,'d':100})
+
     def test_corrigir_cancelar_e_reabrir_quitacao(self):
         self.inicial();aplicar(self.b,self.pagar(5334)['lote'])
         a=self.b.acertos()['registros'][0];m=a['liquidacoes'][0]

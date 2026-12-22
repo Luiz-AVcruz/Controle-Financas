@@ -60,7 +60,14 @@ def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
         servicos=consultar_servicos(rs,mes_servicos)
         renda=consultar_renda(rs,mes)
         destinacao=consultar_destinacao(rs,analises[referencias.index(mes)],renda)
-        return dict(registros=rs,mes_selecionado=mes,inicio_horizonte=referencias[0],meses=meses,categorias=categorias,analises=analises,resumos_compras=resumir_compras(rs),agenda=agenda,acertos=b._acertos(rs=rs),posicoes=sorted(pos,key=lambda x:x['data'],reverse=True),aulas=calendario,servicos=servicos,renda=renda,destinacao=destinacao,pendencias=[dict(r['dados'],id=i) for i,r in rs.items() if r['tipo']=='pendencia' and not r['dados']['resolvida']],atualizado=e['auditoria'][-1]['instante'] if e['auditoria'] else None,editaveis={t:s.split() for t,s in EDITAVEIS.items()})
+        arquivo_saldo=b.db.with_name('saldo-base.json')
+        parametros=json.loads(arquivo_saldo.read_text(encoding='utf-8')) if arquivo_saldo.exists() else None
+        saldo_base=dict(parametros=parametros,projecao=None)
+        if parametros and parametros['mes']>=dt.date.today().isoformat()[:7]:
+            from planejamento import simular
+            saldo_base['projecao']=simular(b,dict(nome='Projeção da base',inicio=parametros['mes'],
+                                                 saldo=parametros),estado=(prova,e))['saldo_projetado']
+        return dict(registros=rs,mes_selecionado=mes,inicio_horizonte=referencias[0],meses=meses,categorias=categorias,analises=analises,resumos_compras=resumir_compras(rs),agenda=agenda,acertos=b._acertos(rs=rs),posicoes=sorted(pos,key=lambda x:x['data'],reverse=True),aulas=calendario,servicos=servicos,renda=renda,destinacao=destinacao,saldo_base=saldo_base,pendencias=[dict(r['dados'],id=i) for i,r in rs.items() if r['tipo']=='pendencia' and not r['dados']['resolvida']],atualizado=e['auditoria'][-1]['instante'] if e['auditoria'] else None,editaveis={t:s.split() for t,s in EDITAVEIS.items()})
 
 def preparar(b,pedido):
     exigir(isinstance(pedido,dict),'Pedido inválido')
@@ -74,6 +81,37 @@ def preparar(b,pedido):
     if pedido.get('operacao') in OPERACOES:
         lote=construir(b,pedido);prova=b.preparar(lote);rs=b.exportar()['registros']
         return dict(lote=lote,previa=[{'id':it['id'],'antes':rs.get(it['id'],{}).get('dados'),'depois':it['dados']} for it in lote['registros'] if it['tipo']!='fonte'],avisos=prova['avisos'])
+    if op=='liquidar_todos':
+        estado=b.exportar()
+        rs=estado['registros']
+        revisao=estado['auditoria'][-1]['sequencia'] if estado['auditoria'] else 0
+        from nucleo import chave_pessoa
+        pessoa, sentido = pedido.get('pessoa'), pedido.get('sentido')
+        exigir(isinstance(pessoa,str) and bool(pessoa.strip()) and sentido in ('a_receber','a_pagar'),
+               'Escolha uma pessoa e a direção dos acertos')
+        abertos = [a for a in b._acertos(rs=rs)['registros'] if a['chave_pessoa']==chave_pessoa(pessoa)
+                   and a['sentido']==sentido and a['restante_centavos']>0]
+        versoes = {a['id']:a['versao'] for a in abertos}
+        exigir(versoes and versoes==pedido.get('versoes'), 'Os acertos mudaram. Atualize os dados antes de quitar.')
+        motivo=pedido.get('motivo')
+        exigir(isinstance(motivo,str) and bool(motivo.strip()), 'Informe o motivo')
+        uid=uuid.uuid4().hex
+        sid='declaracao-app-'+uid
+        origem={'fonte':sid,'localizador':motivo}
+        entradas=[dict(id=sid,tipo='fonte',dados=dict(natureza='declaracao',data=dt.date.today().isoformat(),texto=motivo))]
+        previa=[]
+        for indice,a in enumerate(abertos):
+            rid=a['id']
+            antigo=rs[rid]['dados']
+            novo=dict(antigo,situacao='acertado',origens=[*antigo['origens'],origem])
+            entradas.append(dict(id=rid,tipo='acerto',dados=novo,versao_esperada=a['versao'],motivo=motivo))
+            entradas.append(dict(id=f'liquidacao-{uid}-{indice}',tipo='liquidacao_acerto',
+                dados=dict(acerto=rid,data=pedido.get('data'),valor_centavos=a['restante_centavos'],moeda='BRL',origens=[origem])))
+            previa.append(dict(id=rid,antes=None,depois=dict(descricao=a['descricao'],
+                data=pedido.get('data'),valor_centavos=a['restante_centavos'],situacao='acertado')))
+        lote=dict(id='app-'+uid,registros=entradas)
+        prova=b.preparar(lote,revisao=revisao)
+        return dict(lote=lote,previa=previa,avisos=prova['avisos'],revisao=revisao)
     rs=b.exportar()['registros']; rid=pedido.get('id'); exigir(rid in rs,'Registro inexistente')
     r=rs[rid]; exigir(type(pedido.get('versao')) is int and pedido['versao']==r['versao'],'Registro mudou; atualize a tela antes de editar')
     exigir(not r['dados'].get('anulado'),'Registro anulado não pode ser editado aqui')
@@ -138,6 +176,21 @@ def aplicar(b,lote,pasta=Path('.'),revisao=None):
             resultado.setdefault('avisos_operacao',[]).append('Gravação financeira concluída; falhou somente o registro auxiliar em arquivo: '+str(exc))
     return resultado
 
+def _gravar_configuracao(arquivo, valor):
+    temporario=None
+    try:
+        with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=arquivo.parent,delete=False) as tmp:
+            temporario=Path(tmp.name)
+            json.dump(valor,tmp,ensure_ascii=False)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        temporario.replace(arquivo)
+        sincronizar_pasta(arquivo.parent)
+    finally:
+        if temporario is not None:
+            temporario.unlink(missing_ok=True)
+
+
 def planejamento(b,pedido):
     from planejamento import simular, validar_cenario
     exigir(isinstance(pedido,dict),'Pedido de planejamento inválido')
@@ -146,6 +199,15 @@ def planejamento(b,pedido):
         exigir(b.db.is_file(),'Crie ou abra uma base para planejar')
         if acao=='simular':
             return simular(b,pedido.get('cenario'))
+        if acao=='salvar_saldo_base':
+            saldo=pedido.get('saldo')
+            exigir(isinstance(saldo,dict),'Informe o saldo e a renda estimada')
+            inicio=mesval(saldo.get('mes'))
+            exigir(inicio>=dt.date.today().isoformat()[:7],'Escolha o mês atual ou um futuro')
+            cenario=validar_cenario(dict(nome='Projeção da base',inicio=inicio,saldo=saldo))
+            projecao=simular(b,cenario)['saldo_projetado']
+            _gravar_configuracao(b.db.with_name('saldo-base.json'),cenario['saldo'])
+            return dict(parametros=cenario['saldo'],projecao=projecao)
         arquivo=b.db.with_name('planejamento.json')
         if arquivo.exists():
             salvos=json.loads(arquivo.read_text(encoding='utf-8'))
@@ -174,18 +236,7 @@ def planejamento(b,pedido):
             resultado={}
         else:
             raise ValueError('Ação de planejamento desconhecida')
-        temporario=None
-        try:
-            with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=arquivo.parent,delete=False) as tmp:
-                temporario=Path(tmp.name)
-                json.dump(cenarios,tmp,ensure_ascii=False)
-                tmp.flush()
-                os.fsync(tmp.fileno())
-            temporario.replace(arquivo)
-            sincronizar_pasta(arquivo.parent)
-        finally:
-            if temporario is not None:
-                temporario.unlink(missing_ok=True)
+        _gravar_configuracao(arquivo,cenarios)
         return resultado
 
 

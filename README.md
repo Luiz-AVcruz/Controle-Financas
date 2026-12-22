@@ -20,6 +20,10 @@ Na primeira abertura, escolha **Criar base**. Ela começa vazia no diretório de
 
 Em **Planejamento**, compare os próximos 12 meses com um cenário. Você pode mudar o preço ou retirar uma previsão, para uma cobrança ou para o restante da série. Também dá para incluir uma despesa pontual, um extra na fatura, uma assinatura ou uma compra parcelada. Os lançamentos já registrados entram nos dois lados da comparação.
 
+Em **Saldo projetado**, informe o saldo disponível no primeiro dia do mês inicial e a renda líquida estimada por mês. A projeção usa o gasto pessoal do cenário e destaca o primeiro mês que termina no negativo. Os valores informados podem ser guardados junto ao cenário.
+
+A **Visão geral** tem uma projeção de saldo própria para os próximos 12 meses. Ela usa os gastos conhecidos da base. Informe renda zero se estiver sem renda e atualize quando esse valor mudar.
+
 O valor integral mostra quanto seria cobrado e o custo pessoal mostra quanto cabe a você. A coluna de cartão soma as cobranças identificadas como cartão, incluindo extras no mês do vencimento. Os comparativos indicam quando falta confirmar algum valor.
 
 Salve cenários com nome para voltar a eles depois. Cada base guarda os próprios cenários, incluídos nos backups. Ao reabrir um cenário, o app refaz a comparação com as previsões atuais.
@@ -29,6 +33,8 @@ Salve cenários com nome para voltar a eles depois. Cada base guarda os próprio
 Em **Renda e destinação**, selecione o mês e registre o valor líquido recebido de cada fonte. No **Plano mensal**, reserve valores para investimentos, lazer, cursos ou outras prioridades. Você pode planejar meses futuros. Vincule uma prioridade a uma categoria para acompanhar os gastos pessoais já lançados e as previsões conhecidas daquela categoria. Uma categoria principal inclui suas subcategorias.
 
 Registre os **Aportes realizados** na data em que ocorreram. Eles aparecem ao lado da meta de investimento, fora dos totais de renda e despesas. A diferença entre renda registrada e metas serve para comparar o plano com o que já entrou. Acertos, transferências entre contas próprias e resgates continuam separados da renda. Atualize o aplicativo e o CLI juntos antes de gravar os novos tipos de registro.
+
+Em **Visão geral → Resumo do mês**, **Gasto previsto no mês** mostra o gasto pessoal já lançado mais o que ainda está previsto para o mês inteiro. Em **Acertos**, use **Quitar tudo** em um registro pendente para revisar o saldo de todos os acertos da mesma pessoa e direção.
 
 ## Importar uma fatura
 

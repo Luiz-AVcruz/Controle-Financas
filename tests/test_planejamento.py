@@ -7,7 +7,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from app_bridge import planejamento, preparar
+from app_bridge import consultar, planejamento, preparar
 from nucleo import Base, restaurar
 
 
@@ -54,6 +54,37 @@ class PlanejamentoTest(unittest.TestCase):
 
     def simular(self, cenario):
         return planejamento(self.b, {'acao': 'simular', 'cenario': cenario})
+
+    def test_saldo_mensal_usa_custo_pessoal_e_identifica_primeiro_negativo(self):
+        self.compromisso(valor=15000, pessoal=10000)
+        inicio = self.mes(self.proximo_mes)
+        trimestre = [self.mes(self.somar_mes(self.proximo_mes, i)) for i in range(3)]
+        cenario = dict(nome='Caixa', inicio=inicio, saldo=dict(
+            mes=inicio, inicial_centavos=12000, renda_mensal_centavos=4000))
+        anterior = self.hash_financeiro()
+        resultado = self.simular(cenario)['saldo_projetado']
+        self.assertEqual([m['saldo_centavos'] for m in resultado['meses'][:3]], [6000, 0, -6000])
+        self.assertEqual(resultado['primeiro_negativo'], trimestre[2])
+        self.assertEqual(resultado['meses'][0]['gasto_centavos'], 10000)
+        self.assertIsNone(self.simular(dict(cenario, inicio=trimestre[1]))['saldo_projetado'])
+        salvo = planejamento(self.b, dict(acao='salvar', cenario=cenario))['cenario']
+        self.assertEqual(salvo['saldo'], cenario['saldo'])
+        self.assertEqual(self.hash_financeiro(), anterior)
+
+    def test_saldo_da_visao_geral_fica_separado_de_novos_gastos_simulados(self):
+        self.compromisso(valor=15000, pessoal=10000)
+        inicio = self.mes(self.proximo_mes)
+        self.assertIsNone(consultar(self.b, inicio)['saldo_base']['projecao'])
+        saldo = dict(mes=inicio, inicial_centavos=20000, renda_mensal_centavos=0)
+        padrao = planejamento(self.b, dict(acao='salvar_saldo_base', saldo=saldo))
+        self.assertEqual(len(padrao['projecao']['meses']), 12)
+        gasto_novo = dict(tipo='pontual', descricao='Compra de teste',
+                         data=self.proximo_mes.isoformat(), integral=15000, pessoal=15000)
+        hipotese = self.simular(dict(nome='Compra nova', inicio=inicio, saldo=saldo, adicoes=[gasto_novo]))
+        self.assertEqual(hipotese['saldo_projetado']['primeiro_negativo'], inicio)
+        atual = consultar(self.b, inicio)['saldo_base']
+        self.assertEqual(atual, padrao)
+        self.assertEqual(atual['projecao']['meses'][0]['saldo_centavos'], 10000)
 
     def test_lista_vazia_duas_opcoes_persistem_backup_restauro_e_exclusao(self):
         self.assertEqual(planejamento(self.b, {'acao': 'listar'}), {'cenarios': []})

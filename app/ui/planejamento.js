@@ -3,7 +3,12 @@ window.FinancasPlanejamento = (() => {
   let ctx, cenarios=[], cenario=null, referencia=null, resultado=null, ativo=false, ocupado=false;
   let versao=0, versaoSimulacao=0, mesAberto='', comparar=false, todos=false, medida='pessoal', simulando=false;
   const hojeMes=()=>ctx.localToday().slice(0,7);
-  const vazio=()=>({nome:'Novo cenário',inicio:hojeMes(),alteracoes:[],adicoes:[]});
+  const vazio=()=>{
+    const saldo=ctx.state?.saldo_base?.parametros;
+    return saldo?.mes>=hojeMes()
+      ?{nome:'Novo cenário',inicio:saldo.mes,alteracoes:[],adicoes:[],saldo:{...saldo}}
+      :{nome:'Novo cenário',inicio:hojeMes(),alteracoes:[],adicoes:[]};
+  };
   const copiar=value=>JSON.parse(JSON.stringify(value));
   const serializar=value=>JSON.stringify(value);
   const dirty=()=>serializar(cenario)!==(referencia||serializar(vazio()));
@@ -96,6 +101,28 @@ window.FinancasPlanejamento = (() => {
         }).join('')}</tbody></table></div></details>`:''}
     </section>`;
   }
+  function renderBalance(saldo, parametros, formato, disabled='', base=false){
+    const {esc,cents}=formato;
+    const vencido=parametros&&!saldo;
+    return `<section class="panel panel-pad plan-balance" aria-labelledby="plan-balance-title">
+      <div class="section-head"><h2 id="plan-balance-title" tabindex="-1">Saldo projetado</h2>
+        <button type="button" class="button" data-plan-balance ${disabled}>${saldo?'Editar saldo e renda':'Informar saldo e renda'}</button></div>
+      ${saldo?`
+        <p class="plan-balance-status">${saldo.primeiro_negativo
+          ?`<strong class="amount-negative">Primeiro mês no negativo: ${esc(mesNome(saldo.primeiro_negativo))}</strong>`
+          :`<strong>Saldo não fica negativo até ${esc(mesNome(saldo.meses.at(-1).mes))}</strong>`}</p>
+        <p class="muted">Saldo inicial de ${cents(saldo.inicial_centavos)} · Renda líquida estimada de ${cents(saldo.renda_mensal_centavos)} por mês.</p>
+        ${saldo.meses.at(-1).parcial?'<p class="muted">Projeção parcial. Há gastos ou créditos com valor pessoal a confirmar.</p>':''}
+        ${base?'<details class="plan-compare"><summary>Ver os 12 meses</summary>':''}
+        <div class="table-wrap"><table aria-label="Saldo projetado ao fim de cada mês">
+          <thead><tr><th scope="col">Mês</th><th scope="col" class="numeric">Gasto previsto</th><th scope="col" class="numeric">Saldo ao fim do mês</th></tr></thead>
+          <tbody>${saldo.meses.map(linha=>`<tr><th scope="row">${esc(mesNome(linha.mes))}</th>
+            <td class="numeric money">${cents(linha.gasto_centavos)}</td>
+            <td class="numeric money ${linha.saldo_centavos<0?'amount-negative':''}">${cents(linha.saldo_centavos)}</td></tr>`).join('')}</tbody>
+        </table></div>${base?'</details>':''}`:
+        `<p class="muted">${vencido?'Informe o saldo disponível no início do novo mês de referência.':'Informe quanto você tem disponível no início do período e quanto espera receber por mês.'}</p>`}
+    </section>`;
+  }
   function semEfeito(){
     const keys=resultado?.sem_efeito||[];
     if(!keys.length)return '';
@@ -137,7 +164,7 @@ window.FinancasPlanejamento = (() => {
         </div>
       </header>
       ${cenario.id||dirty()?`<p class="muted plan-scenario-status">${cenario.id?esc(cenario.nome):'Simulação'}${dirty()?' · mudanças por salvar':''}</p>`:''}
-      ${renderForecast(month,months,disabled)}${renderDetails(month)}
+      ${renderBalance(resultado.saldo_projetado,cenario.saldo,ctx,disabled)}${renderForecast(month,months,disabled)}${renderDetails(month)}
       `:!error?'<div class="loading" role="status">Calculando gastos…</div>':''}
       <dialog class="dialog plan-dialog" data-plan-dialog aria-labelledby="plan-dialog-title">
       <form data-plan-form><div class="dialog-head"><h2 id="plan-dialog-title"></h2><button type="button" class="icon-button" data-plan-close aria-label="Fechar">×</button></div>
@@ -158,6 +185,7 @@ window.FinancasPlanejamento = (() => {
     bind('[data-plan-retry]',listAndDraw);
     bind('[data-plan-scenarios]',openScenarios);
     bind('[data-plan-add]',()=>openAddition());
+    bind('[data-plan-balance]',openBalance);
     bind('[data-plan-manage]',()=>openManage());
     bind('[data-plan-comparison]',()=>{comparar=!comparar;draw();root.querySelector('[data-plan-comparison]').focus()});
     bind('[data-plan-all]',()=>{todos=!todos;draw();root.querySelector('[data-plan-all]')?.focus()});
@@ -314,6 +342,21 @@ window.FinancasPlanejamento = (() => {
     dialog.querySelector('[name="nome"]').focus();
   }
 
+  function openBalance(){
+    if(ocupadoAgora())return;
+    const saldo=cenario.saldo;
+    const dialog=showDialog('balance','Saldo e renda da projeção',
+      field('Mês inicial','inicio',resultado.meses[0].mes,'month',`required min="${hojeMes()}"`)+
+      field('Saldo disponível no 1º dia (R$)','saldo',saldo?.mes===resultado.meses[0].mes?ctx.inputMoney(saldo.inicial_centavos):'','text','required inputmode="decimal"')+
+      field('Renda líquida mensal estimada (R$)','renda',saldo?ctx.inputMoney(saldo.renda_mensal_centavos):'','text','required inputmode="decimal"')+
+      '<p class="muted span-2">Informe 0 se espera passar o período sem renda. Use o saldo antes dos gastos do primeiro mês. Acertos e aportes ficam fora da projeção.</p>',
+      'Calcular saldo');
+    const form=dialog.querySelector('form');
+    form.elements.inicio.onchange=()=>{
+      form.elements.saldo.value=saldo?.mes===form.elements.inicio.value?ctx.inputMoney(saldo.inicial_centavos):'';
+    };
+  }
+
   function openEdit(key){
     const item=changedItem(key);
     if(ocupadoAgora()||!item||!editable(item))return;
@@ -386,7 +429,12 @@ window.FinancasPlanejamento = (() => {
       }
 
       const next=copiar(cenario);
-      if(mode==='edit'){
+      if(mode==='balance'){
+        next.inicio=fd.get('inicio');
+        next.saldo={mes:next.inicio,inicial_centavos:ctx.parseMoney(fd.get('saldo'),true),
+          renda_mensal_centavos:ctx.parseMoney(fd.get('renda'))};
+        month=next.inicio;
+      }else if(mode==='edit'){
         const item=changedItem(dialog.dataset.key),scope=fd.get('escopo'),acao=fd.get('acao');
         const change={chave:item.chave,origem:item.origem,mes:item.mes,data:item.data,escopo:scope,acao};
         if(acao==='alterar'){
@@ -431,7 +479,9 @@ window.FinancasPlanejamento = (() => {
         else next.adicoes[Number(index)]=addition;
         if(data.slice(0,7)>=next.inicio)month=data.slice(0,7);
       }
-      if(await simulate(next,dialog,month))ctx.content.querySelector('.plan-month-detail')?.focus({preventScroll:true});
+      if(await simulate(next,dialog,month)){
+        ctx.content.querySelector(mode==='balance'?'#plan-balance-title':'.plan-month-detail')?.focus({preventScroll:true});
+      }
     }catch(e){
       error.textContent=err(e);
       error.hidden=false;
@@ -445,6 +495,7 @@ window.FinancasPlanejamento = (() => {
     versao++;versaoSimulacao++;cenario=null;referencia=null;cenarios=[];resultado=null;mesAberto='';comparar=false;todos=false;medida='pessoal';simulando=false;
   }
   return {
+    renderBalance,
     render(value){ctx=value;ativo=true;listAndDraw()},
     deactivate(){ativo=false;comparar=false;versao++;versaoSimulacao++;simulando=false},
     reset

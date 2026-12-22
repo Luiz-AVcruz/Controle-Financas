@@ -52,6 +52,25 @@
     </main>
   </div>
 
+  <dialog id="base-balance-dialog" class="dialog" aria-labelledby="base-balance-dialog-title">
+    <form id="base-balance-form">
+      <div class="dialog-head">
+        <h2 id="base-balance-dialog-title">Saldo e renda da Visão geral</h2>
+        <button class="icon-button" type="button" data-close="base-balance-dialog" aria-label="Fechar">×</button>
+      </div>
+      <div class="form-fields">
+        <label class="field"><span>Mês inicial</span><input name="inicio" type="month" required></label>
+        <label class="field"><span>Saldo disponível no 1º dia (R$)</span><input name="saldo" inputmode="decimal" required></label>
+        <label class="field"><span>Renda líquida mensal estimada (R$)</span><input name="renda" inputmode="decimal" required></label>
+      </div>
+      <p class="muted">Use o saldo antes dos gastos do mês inicial. Se estiver sem renda, informe 0. A projeção considera o gasto pessoal conhecido.</p>
+      <div class="dialog-actions">
+        <button class="button quiet" type="button" data-close="base-balance-dialog">Cancelar</button>
+        <button class="button primary" type="submit">Salvar e calcular</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="financial-dialog" class="dialog"><form id="financial-form"><div class="dialog-head"><div><h2 id="financial-dialog-title">Novo registro</h2></div><button class="icon-button" type="button" data-close="financial-dialog" aria-label="Fechar">×</button></div><div id="financial-fields" class="form-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="financial-dialog">Cancelar</button><button class="button primary" type="submit">Revisar cadastro</button></div></form></dialog>
   <dialog id="edit-dialog" class="dialog"><form id="edit-form"><div class="dialog-head"><div><h2 id="dialog-title">Editar registro</h2></div><button class="icon-button" type="button" data-close="edit-dialog" aria-label="Fechar">×</button></div><div id="edit-fields" class="form-fields"></div><label class="field"><span>Motivo da alteração</span><textarea name="motivo" required minlength="4" rows="2" placeholder="Ex.: valor conferido no comprovante"></textarea></label><div class="dialog-actions"><button class="button quiet" type="button" data-close="edit-dialog">Cancelar</button><button class="button quiet" id="review-annul" type="button" hidden>Revisar anulação</button><button class="button primary" id="review-edit" type="submit">Revisar alteração</button></div></form></dialog>
   <dialog id="subscriptions-dialog" class="dialog" aria-labelledby="subscriptions-title"><div class="dialog-head"><div><h2 id="subscriptions-title">Assinaturas e planos</h2><p class="muted" id="subscriptions-month"></p></div><button class="icon-button" type="button" data-close="subscriptions-dialog" aria-label="Fechar assinaturas" autofocus>×</button></div><p id="subscriptions-total"></p><div id="subscriptions-content"></div></dialog>

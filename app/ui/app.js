@@ -186,9 +186,10 @@
       const list=all.filter(a=>(settlementScope==='todos'||(settlementScope==='finalizados')===settlementClosed(a))&&(!query||`${a.pessoa} ${a.descricao}`.toLocaleLowerCase('pt-BR').includes(query))).sort((a,b)=>Number(settlementClosed(a))-Number(settlementClosed(b))||a.pessoa.localeCompare(b.pessoa,'pt-BR')||a.descricao.localeCompare(b.descricao,'pt-BR'));
       const pages=Math.max(1,Math.ceil(list.length/25));settlementPage=Math.max(1,Math.min(settlementPage,pages));const start=(settlementPage-1)*25,shown=list.slice(start,start+25);
       $('#settlement-result-count').textContent=list.length?`${list.length} acerto(s) encontrado(s)${pages>1?` · exibindo ${start+1} a ${start+shown.length}`:''}`:'Nenhum acerto nesta visão.';
-      $('#settlement-body').innerHTML=shown.length?shown.map((a,i)=>{const closed=settlementClosed(a),status=closed?'Finalizado':a.situacao_calculada==='parcial'?'Parcial':'Pendente',history=a.liquidacoes||[],paidDate=closed?history.filter(l=>!l.anulado&&l.data).map(l=>l.data).sort().at(-1):null;return `${settlementScope==='todos'&&closed&&(start+i===0||!settlementClosed(list[start+i-1]))?'<tr class="settlement-divider"><td colspan="7">Finalizados</td></tr>':''}<tr><td><div class="primary-text">${esc(a.pessoa)} · ${esc(a.descricao)}</div><div class="sub-text">${a.data?`Origem: ${esc(dateLabel(a.data))}`:'Data original não informada'}${closed?` · ${paidDate?`Quitado em ${esc(dateLabel(paidDate))}`:'Quitação sem data informada'}`:` · ${a.data_prevista?`Previsto para ${esc(dateLabel(a.data_prevista))}`:'Sem data prevista'}`}</div></td><td class="settlement-direction">${a.sentido==='a_receber'?'A receber':'A pagar'}</td><td class="numeric money">${cents(a.valor_original_centavos??a.valor_centavos)}</td><td class="numeric money">${cents(a.liquidado_centavos??(closed?a.valor_centavos:0))}</td><td class="numeric money">${cents(a.restante_centavos??(closed?0:a.valor_centavos))}</td><td><span class="tag ${closed?'green':status==='Parcial'?'amber':''}">${status}</span></td><td><div class="inline-actions">${!closed?`<button class="table-action" data-settle="${esc(a.id)}">Registrar</button>`:''}<button class="table-action" data-edit="${esc(a.id)}">Editar</button></div></td></tr>${history.length?`<tr><td colspan="7"><details class="provenance"><summary>Histórico de pagamentos (${history.length})</summary>${history.map(l=>`<div class="settlement-movement"><span>${a.sentido==='a_receber'?'Recebido':'Pago'} · ${esc(dateLabel(l.data))}</span><b class="money">${cents(l.valor_centavos)}</b><span class="tag ${l.anulado?'amber':'green'}">${l.anulado?'Cancelado':'Registrado'}</span>${!l.anulado?`<button class="table-action" data-edit="${esc(l.id)}">Corrigir</button>`:''}</div>`).join('')}</details></td></tr>`:''}`}).join(''):`<tr><td colspan="7" class="empty">${settlementScope==='pendentes'&&!query?'Nenhum acerto pendente. Consulte os finalizados no histórico.':'Nenhum acerto encontrado.'}</td></tr>`;
+      $('#settlement-body').innerHTML=shown.length?shown.map((a,i)=>{const closed=settlementClosed(a),status=closed?'Finalizado':a.situacao_calculada==='parcial'?'Parcial':'Pendente',history=a.liquidacoes||[],paidDate=closed?history.filter(l=>!l.anulado&&l.data).map(l=>l.data).sort().at(-1):null;return `${settlementScope==='todos'&&closed&&(start+i===0||!settlementClosed(list[start+i-1]))?'<tr class="settlement-divider"><td colspan="7">Finalizados</td></tr>':''}<tr><td><div class="primary-text">${esc(a.pessoa)} · ${esc(a.descricao)}</div><div class="sub-text">${a.data?`Origem: ${esc(dateLabel(a.data))}`:'Data original não informada'}${closed?` · ${paidDate?`Quitado em ${esc(dateLabel(paidDate))}`:'Quitação sem data informada'}`:` · ${a.data_prevista?`Previsto para ${esc(dateLabel(a.data_prevista))}`:'Sem data prevista'}`}</div></td><td class="settlement-direction">${a.sentido==='a_receber'?'A receber':'A pagar'}</td><td class="numeric money">${cents(a.valor_original_centavos??a.valor_centavos)}</td><td class="numeric money">${cents(a.liquidado_centavos??(closed?a.valor_centavos:0))}</td><td class="numeric money">${cents(a.restante_centavos??(closed?0:a.valor_centavos))}</td><td><span class="tag ${closed?'green':status==='Parcial'?'amber':''}">${status}</span></td><td><div class="inline-actions">${!closed?`<button class="table-action" data-settle="${esc(a.id)}">Registrar</button><button class="table-action" data-settle-all="${esc(a.id)}" aria-label="Quitar todos os valores ${a.sentido==='a_receber'?'a receber de':'a pagar a'} ${esc(a.pessoa)}">Quitar tudo</button>`:''}<button class="table-action" data-edit="${esc(a.id)}">Editar</button></div></td></tr>${history.length?`<tr><td colspan="7"><details class="provenance"><summary>Histórico de pagamentos (${history.length})</summary>${history.map(l=>`<div class="settlement-movement"><span>${a.sentido==='a_receber'?'Recebido':'Pago'} · ${esc(dateLabel(l.data))}</span><b class="money">${cents(l.valor_centavos)}</b><span class="tag ${l.anulado?'amber':'green'}">${l.anulado?'Cancelado':'Registrado'}</span>${!l.anulado?`<button class="table-action" data-edit="${esc(l.id)}">Corrigir</button>`:''}</div>`).join('')}</details></td></tr>`:''}`}).join(''):`<tr><td colspan="7" class="empty">${settlementScope==='pendentes'&&!query?'Nenhum acerto pendente. Consulte os finalizados no histórico.':'Nenhum acerto encontrado.'}</td></tr>`;
       $('#settlement-pagination').hidden=pages<=1;$('#settlement-page-label').textContent=`Página ${settlementPage} de ${pages}`;$('#settlement-prev').disabled=settlementPage<=1;$('#settlement-next').disabled=settlementPage>=pages;
       wireEdits();document.querySelectorAll('[data-settle]').forEach(b=>b.addEventListener('click',()=>openSettle(b.dataset.settle)));
+      document.querySelectorAll('[data-settle-all]').forEach(b=>b.addEventListener('click',()=>openSettle(b.dataset.settleAll,true)));
     }
     document.querySelectorAll('[data-save-person]').forEach(b=>b.addEventListener('click',()=>{
       $('#person-form').reset();
@@ -319,8 +320,39 @@
       $('#edit-dialog').close();
     }catch(err){setNotice(errorText(err),'error')}
   });
-  function openSettle(id){const a=(state.acertos?.registros||[]).find(x=>x.id===id);if(!a)return;editRecord=a;$('#settle-title').textContent=a.sentido==='a_receber'?'Registrar recebimento':'Registrar pagamento';$('#settle-balance').textContent=`${a.pessoa} · saldo restante ${inputMoney(a.restante_centavos??a.valor_centavos)}`;const f=$('#settle-form');f.reset();f.elements.data.value=localToday();f.elements.valor.value='';$('#settle-dialog').showModal()}
-  $('#settle-form').addEventListener('submit',async e=>{e.preventDefault();try{const fd=new FormData(e.currentTarget),amount=parseMoney(fd.get('valor')),a=editRecord;if(amount<=0)throw Error('O valor deve ser maior que zero.');await prepare({operacao:'liquidar',id:a.id,versao:a.versao,valor_centavos:amount,data:fd.get('data'),motivo:fd.get('motivo').trim()},`${a.sentido==='a_receber'?'Receber de':'Pagar a'} ${a.pessoa}: ${cents(amount)}`);$('#settle-dialog').close()}catch(err){setNotice(errorText(err),'error')}});
+  function openSettle(id,all=false){
+    const records=state.acertos?.registros||[], a=records.find(x=>x.id===id);
+    if(!a)return;
+    const pending=all?records.filter(x=>x.chave_pessoa===a.chave_pessoa&&x.sentido===a.sentido&&x.restante_centavos>0):[];
+    editRecord={...a,pending};
+    const incoming=a.sentido==='a_receber';
+    $('#settle-title').textContent=all?(incoming?'Quitar tudo a receber':'Quitar tudo a pagar'):(incoming?'Registrar recebimento':'Registrar pagamento');
+    const form=$('#settle-form');
+    form.reset();
+    form.elements.data.value=localToday();
+    form.elements.valor.readOnly=all;
+    const amount=all?pending.reduce((sum,x)=>sum+x.restante_centavos,0):a.restante_centavos??a.valor_centavos;
+    form.elements.valor.value=all?inputMoney(amount):'';
+    $('#settle-balance').textContent=all?`${a.pessoa} · ${pending.length} acerto(s) · ${cents(amount)}`:`${a.pessoa} · saldo restante ${cents(amount)}`;
+    $('#settle-dialog').showModal();
+  }
+  $('#settle-form').addEventListener('submit',async e=>{
+    e.preventDefault();
+    try{
+      const fd=new FormData(e.currentTarget), a=editRecord, amount=parseMoney(fd.get('valor'));
+      if(amount<=0)throw Error('O valor deve ser maior que zero.');
+      const request={data:fd.get('data'),motivo:fd.get('motivo').trim()};
+      const action=a.sentido==='a_receber'?'Receber de':'Pagar a';
+      if(a.pending.length){
+        Object.assign(request,{operacao:'liquidar_todos',pessoa:a.pessoa,sentido:a.sentido,
+          versoes:Object.fromEntries(a.pending.map(x=>[x.id,x.versao]))});
+      }else{
+        Object.assign(request,{operacao:'liquidar',id:a.id,versao:a.versao,valor_centavos:amount});
+      }
+      await prepare(request,`${action} ${a.pessoa}${a.pending.length?` · ${a.pending.length} acerto(s)`:''}: ${cents(amount)}`);
+      $('#settle-dialog').close();
+    }catch(err){setNotice(errorText(err),'error')}
+  });
   function humanPreview(value,completo=false){
     const labels={subtotal_centavos:'Soma dos itens',linhas_pendentes:'Linhas pendentes',quantidade_lancamentos:'Lançamentos conciliados',fatura_informada_centavos:'Valor informado da fatura',tarifa_centavos:'Tarifa',unidade:'Cobrança por',minutos:'Duração em minutos',profissional:'Profissional',id:'Registro',tipo:'Tipo',versao:'Versão',novo:'Novo registro',antes:'Antes',depois:'Depois',nome:'Nome',ativa:'Ativa',pai_id:'Categoria principal',descricao:'Descrição',detalhe:'Detalhe',pessoa:'Pessoa',valor_centavos:'Valor',pessoal_centavos:'Sua parte',data:'Data',inicio:'Início',fim:'Término',vencimento:'Vencimento',desde:'A partir de',periodicidade_meses:'Intervalo em meses',cronograma:'Parcelas',fases:'Preços',sentido:'Direção',situacao:'Situação',anulado:'Cancelado',motivo:'Motivo',categoria_id:'Categoria',mensalidade_no_orcamento:'Considerar como assinatura/plano mensal',contexto:'Contexto',meio:'Pagamento',data_original:'Data original',data_prevista:'Data prevista',estado:'Situação da aula',extra:'Aula extra',quantidade:'Quantidade de aulas',natureza:'Natureza',precisao:'Precisão',competencia:'Mês de referência',mes:'Mês de referência',dias_semana:'Dias habituais',pausas:'Pausas'};
     const technical=new Set(['origens','origens_contexto','origens_classificacao','moeda','evidencia','compra','compromisso','cobranca','aulas','acerto','previsao','servico','sessao_servico']);
@@ -499,6 +531,43 @@
         ${points.some(p=>p.marca)?'<span>— Sem valor no recorte</span>':''}</p>`;
   }
 
+  function openBaseBalance(){
+    const form=$('#base-balance-form'), parametros=state.saldo_base.parametros;
+    const mesAtual=localToday().slice(0,7);
+    form.elements.inicio.min=mesAtual;
+    form.elements.inicio.value=parametros?.mes>=mesAtual?parametros.mes:
+      monthInput.value>mesAtual?monthInput.value:mesAtual;
+    form.elements.renda.value=inputMoney(parametros?.renda_mensal_centavos??0);
+    form.elements.inicio.onchange=()=>{
+      form.elements.saldo.value=form.elements.inicio.value===parametros?.mes?inputMoney(parametros.inicial_centavos):'';
+    };
+    form.elements.inicio.onchange();
+    $('#base-balance-dialog').showModal();
+  }
+
+  $('#base-balance-form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    const form=event.currentTarget, submit=form.querySelector('[type="submit"]');
+    if(submit.disabled)return;
+    submit.disabled=true;
+    try{
+      const saldo={mes:form.elements.inicio.value,
+        inicial_centavos:parseMoney(form.elements.saldo.value,true),
+        renda_mensal_centavos:parseMoney(form.elements.renda.value)};
+      const atual=state;
+      const resultado=await invoke('planejamento',{pedido:{acao:'salvar_saldo_base',saldo}});
+      $('#base-balance-dialog').close();
+      if(state===atual){
+        state.saldo_base=resultado;
+        if(currentView==='overview'){
+          renderOverview();
+          $('#plan-balance-title',content)?.focus({preventScroll:true});
+        }
+      }
+    }catch(error){setNotice(errorText(error),'error')}
+    finally{submit.disabled=false}
+  });
+
   function renderOverview(){
     const source=selectedAnalysis(), months=analyses(), a=overviewAnalysis(source), monthTotals=months.map(overviewAnalysis);
     const settlement=state.acertos?.registros||[];
@@ -514,14 +583,15 @@
     const main=categoryLevel==='principais';
     const chartRows=(main?a.categorias_principais:a.categorias)
       .filter(row=>row[categoryMeasure]>0);
+    const fullEstimate=hasKnownAmounts(source)?source.itens.reduce((sum,item)=>sum+(item.pessoal_centavos??0),0):null;
     const hasLaunched=a.items.some(item=>item.situacao==='lancado');
     const showOtherAdjustments=monthTotals.some(m=>m.tem_outros_ajustes);
     const hasForecast=a.items.some(item=>item.situacao==='previsto');
     content.innerHTML=`${overviewFilterMarkup()}<div class="month-spread">
       <section id="month-statement" class="month-statement" aria-labelledby="month-statement-title">
         <h2 id="month-statement-title">Resumo do mês</h2>
-        ${hasLaunched?`<dl class="statement-net"><dt>Lançado líquido</dt><dd>${cents(a.realizado_centavos)}</dd></dl>`:
-          hasForecast?'<p class="statement-status">Há previsões, mas ainda não há cobranças pessoais conhecidas.</p>':
+        ${fullEstimate!==null?`<dl class="statement-net"><dt>Gasto previsto no mês</dt><dd>${cents(fullEstimate)}</dd></dl><p class="sub-text">Mês inteiro · lançado e a lançar</p>`:''}
+        ${hasLaunched?'':hasForecast?'<p class="statement-status">Há previsões, mas ainda não há cobranças pessoais conhecidas.</p>':
           hasKnownAmounts(source)?'<p class="statement-status">Nenhum gasto neste recorte. Use os filtros para mudar a seleção.</p>':
           '<p class="statement-status">Sem valores pessoais conhecidos para este mês.</p>'}
         <dl class="statement-lines">
@@ -530,8 +600,9 @@
           ${a.items.length?`
           <div><dt>Estornos</dt><dd class="${a.estornos<0?'amount-credit':''}">${hasLaunched?cents(a.estornos):'—'}</dd></div>
           ${a.tem_outros_ajustes?`<div><dt>Outros ajustes</dt><dd>${cents(a.outros_ajustes)}</dd></div>`:''}
+          <div><dt>Lançado líquido</dt><dd>${hasLaunched?cents(a.realizado_centavos):'—'}</dd></div>
           <div><dt>A lançar</dt><dd>${hasForecast?cents(a.previsto_centavos):'—'}</dd></div>
-          <div class="statement-total"><dt>Total conhecido</dt><dd>${cents(a.total_centavos)}</dd></div>`:''}
+          ${hiddenOverviewGroups.size||hiddenOverviewCategories.size?`<div class="statement-total"><dt>Total no recorte</dt><dd>${cents(a.total_centavos)}</dd></div>`:''}`:''}
         </dl>
         <div class="statement-references">
           <button class="statement-action" id="open-subscriptions" type="button" aria-haspopup="dialog">
@@ -546,6 +617,7 @@
         <div class='analysis-controls' aria-label='Opções do gráfico'><div class='control-group' aria-label='Valores do gráfico'><button class='button ${categoryMeasure==='realizado_centavos'?'active':''}' data-measure='realizado_centavos' aria-pressed='${categoryMeasure==='realizado_centavos'}'>Já lançado</button><button class='button ${categoryMeasure==='total_centavos'?'active':''}' data-measure='total_centavos' aria-pressed='${categoryMeasure==='total_centavos'}'>Lançado + previsto</button></div><div class='control-group' aria-label='Nível das categorias'><button class='button ${categoryLevel==='principais'?'active':''}' data-level='principais' aria-pressed='${categoryLevel==='principais'}'>Categorias</button><button class='button ${categoryLevel==='detalhe'?'active':''}' data-level='detalhe' aria-pressed='${categoryLevel==='detalhe'}'>Detalhar</button></div></div>
         ${chartRows.length?categoryBreakdown(chartRows):'<div class="empty category-empty">Sem gastos conhecidos para esta seleção.</div>'}
       </section></div>
+      ${state.saldo_base?window.FinancasPlanejamento.renderBalance(state.saldo_base.projecao,state.saldo_base.parametros,{esc,cents},'',true):''}
       <section class='horizon-section' aria-label='Gastos por mês'>
         <div class='section-head horizon-heading'><div><h2>Gastos por mês</h2><p>${months.length?`Total pessoal conhecido · ${esc(monthLabel(months[0].mes))} a ${esc(monthLabel(months.at(-1).mes))}`:''}</p></div>${months.length?`<div class='horizon-controls' aria-label='Navegar entre períodos'><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months[0].mes)-1))}' aria-label='Ver 12 meses anteriores'>‹ Anteriores</button><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months.at(-1).mes)+1))}' aria-label='Ver 12 meses seguintes'>Seguintes ›</button></div>`:''}</div>
         ${months.length?overviewMonthlyChart(months,monthTotals):''}
@@ -556,6 +628,7 @@
       <div class='split'><section>${cardTitle('Conferências e planejamento','Informações para revisar e premissas das previsões.')}<div class='panel panel-pad'>${avisosRecolhidos([...(state.pendencias||[]).filter(p=>p.classe!=='planejamento').map(p=>p.descricao||p.texto||'Pendência registrada'),...(selected.pessoal_indefinido||[]).map(p=>`${p.descricao||'Lançamento'}: parte pessoal a conferir`)],'A conciliar')}${avisosRecolhidos((state.pendencias||[]).filter(p=>p.classe==='planejamento').map(p=>p.descricao||p.texto||'Premissa registrada'),'Premissas de planejamento')}${!(state.pendencias||[]).length&&!(selected.pessoal_indefinido||[]).length?'<div class="empty">Nenhuma conferência ou premissa registrada.</div>':''}</div></section><section>${renderPositions()}</section></div>`;
 
     window.FinancasGraficoMensal.apply(content);
+    $('[data-plan-balance]',content)?.addEventListener('click',openBaseBalance);
     const details=$('.overview-filter-details',content);
     details.addEventListener('toggle',()=>{if(details.isConnected)overviewFiltersOpen=details.open});
     details.addEventListener('keydown',event=>{

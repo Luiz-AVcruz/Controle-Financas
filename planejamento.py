@@ -120,6 +120,15 @@ def validar_cenario(cenario):
     exigir(isinstance(adicoes, list), 'adicoes deve ser uma lista')
     resultado['alteracoes'] = [_normalizar_alteracao(a) for a in alteracoes]
     resultado['adicoes'] = [_normalizar_adicao(a) for a in adicoes]
+    if 'saldo' in cenario:
+        saldo = cenario['saldo']
+        exigir(isinstance(saldo, dict), 'Informe os dados da projeção de saldo')
+        inicial = saldo.get('inicial_centavos')
+        exigir(type(inicial) is int and abs(inicial) <= 2**53-1, 'Saldo inicial inválido')
+        renda = _centavos(saldo.get('renda_mensal_centavos'), 'Renda mensal')
+        exigir(renda <= 2**53-1, 'Renda mensal fora do limite')
+        resultado['saldo'] = dict(mes=mesval(saldo.get('mes')), inicial_centavos=inicial,
+                                  renda_mensal_centavos=renda)
 
     chaves = set()
     for a in resultado['alteracoes']:
@@ -319,13 +328,13 @@ def _diferenca(atual, simulado):
                 'parcial': atual['parcial'] or simulado['parcial']}
 
 
-def simular(b, cenario):
+def simular(b, cenario, *, estado=None):
     """Compara fatos e previsões da base com cenário, sem escrever nela.
 
     A consulta cobre 12 meses a partir do maior entre início salvo e mês atual.
     O chamador mantém b.trava() durante toda a chamada.
     """
-    prova, snapshot = b._snapshot_verificado()
+    prova, snapshot = estado if estado is not None else b._snapshot_verificado()
     exigir(prova['integridade'], 'Planejamento bloqueado por falha de integridade da base')
     rs = snapshot['registros']
     cenario = validar_cenario(cenario)
@@ -396,7 +405,25 @@ def simular(b, cenario):
         resultado_meses.append({'mes': mes, 'atual': total_atual, 'simulado': total_simulado,
                                 'diferenca': total_diferenca, 'itens': resultado_itens})
 
-    return {'meses': resultado_meses, 'acumulado': {
+    saldo = cenario.get('saldo')
+    projecao_saldo = None
+    if saldo and saldo['mes'] == inicio:
+        acumulado = saldo['inicial_centavos']
+        primeiro_negativo = None
+        parcial = False
+        linhas_saldo = []
+        for grupo in resultado_meses:
+            custo = grupo['simulado']
+            acumulado += saldo['renda_mensal_centavos'] - custo['pessoal']
+            exigir(abs(acumulado) <= 2**53-1, 'Saldo projetado fora do limite')
+            if acumulado < 0 and primeiro_negativo is None:
+                primeiro_negativo = grupo['mes']
+            parcial = parcial or custo['parcial']
+            linhas_saldo.append(dict(mes=grupo['mes'], saldo_centavos=acumulado,
+                                     gasto_centavos=custo['pessoal'], parcial=parcial))
+        projecao_saldo = dict(**saldo, meses=linhas_saldo, primeiro_negativo=primeiro_negativo)
+
+    return {'meses': resultado_meses, **({'saldo_projetado': projecao_saldo} if saldo else {}), 'acumulado': {
                 'atual': acumulado_atual, 'simulado': acumulado_simulado,
                 'diferenca': _diferenca(acumulado_atual, acumulado_simulado)},
             'sem_efeito': list(dict.fromkeys(

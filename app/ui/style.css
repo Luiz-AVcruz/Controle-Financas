@@ -299,6 +299,11 @@ td.numeric,th.numeric {text-align:right;font-variant-numeric:tabular-nums}
 .settlement-direction { white-space: nowrap; }
 
 .plan-page {display:grid;gap:20px;min-width:0}
+.plan-balance .section-head {margin:0 0 10px;align-items:center;flex-wrap:wrap}
+.plan-balance h2 {margin:0}
+.plan-balance .amount-negative {color:var(--red)}
+.plan-balance-status {margin:8px 0 4px;font-size:16px}
+.month-spread + .plan-balance {margin-top:18px}
 .plan-bar,.plan-actions {display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
 .plan-bar {padding:4px 0 14px;border-bottom:1px solid var(--line)}
 .plan-actions {justify-content:flex-start;gap:6px}
