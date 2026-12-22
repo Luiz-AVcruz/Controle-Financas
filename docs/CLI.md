@@ -11,6 +11,8 @@ python3 financeiro.py --raiz /caminho/base --backups /caminho/backups historico
 python3 financeiro.py --raiz /caminho/base --backups /caminho/backups verificar
 ```
 
+`verificar` lista os avisos ativos em `avisos` e os já conferidos no aplicativo em `avisos_conferidos`. Conferências usam o tipo `conferencia`. Atualize o aplicativo e o CLI juntos antes de registrar a primeira.
+
 Use `--help` para ver as demais consultas e `exportar` para obter os registros e versões atuais. A exportação inclui dados privados e auditoria. Use a consulta específica quando ela já responde à pergunta.
 
 `renda` consulta os recebimentos líquidos por data efetiva e retorna total `null` se nenhum foi registrado no mês. `destinacao` consulta metas e aportes realizados. Prioridades vinculadas a categorias comparam as despesas pessoais lançadas e as previsões conhecidas do mesmo mês. Valores de comparação ausentes são `null`. A diferença entre renda e metas usa apenas o que foi registrado nesses dois conjuntos.

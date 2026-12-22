@@ -104,6 +104,7 @@ CAMPOS = {
     ),
     "pessoa_acerto": ({"nome", "ativa", "origens"}, set()),
     "pendencia": ({"descricao", "resolvida"}, {"registro", "classe"}),
+    "conferencia": ({"chave", "impressao", "descricao", "data", "ativa", "origens"}, set()),
     "cobertura": ({"mes", "completa", "observacao"}, set()),
     "categoria": ({"nome", "ativa", "origens"}, {"pai_id"}),
     "previsao": (
@@ -220,6 +221,7 @@ def validar(registros):
             ref(o["fonte"], "fonte")
 
     nomes_pessoas = set()
+    avisos_conferidos = set()
     metas_investimento = set()
     categorias_das_metas = set()
     for id_, r in registros.items():
@@ -228,7 +230,7 @@ def validar(registros):
         t, x = r["tipo"], r["dados"]
         exigir(t in campos and isinstance(x, dict), f"Tipo inválido: {id_}")
         req, opt = campos[t]
-        if t not in ("fonte", "pendencia", "cobertura", "categoria", "pessoa_acerto"):
+        if t not in ("fonte", "pendencia", "cobertura", "categoria", "pessoa_acerto", "conferencia"):
             opt = opt | {"anulado"}
         if "anulado" in x:
             exigir(type(x["anulado"]) is bool, "anulado deve ser booleano")
@@ -681,6 +683,15 @@ def validar(registros):
             chave = chave_pessoa(x["nome"])
             exigir(chave not in nomes_pessoas, "Já existe uma pessoa salva com esse nome")
             nomes_pessoas.add(chave)
+        if t == "conferencia":
+            exigir(isinstance(x["chave"], str) and bool(x["chave"].strip()), "Conferência sem aviso")
+            exigir(
+                isinstance(x["impressao"], str) and re.fullmatch("[0-9a-f]{64}", x["impressao"]),
+                "Conferência sem os valores conferidos",
+            )
+            exigir(type(x["ativa"]) is bool, "Conferência exige situação ativa ou inativa")
+            exigir(x["chave"] not in avisos_conferidos, "Este aviso já tem uma conferência registrada")
+            avisos_conferidos.add(x["chave"])
         if t == "acerto":
             if "data_prevista" in x:
                 data(x["data_prevista"])

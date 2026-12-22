@@ -295,12 +295,14 @@ class Base(Consultas):
                 if r["tipo"] == "fonte" and r["dados"]["natureza"] == "documento":
                     x = r["dados"]
                     exigir(hashfile(self.raiz / x["armazenado"]) == x["sha256"], "Fonte ausente ou alterada")
-            avisos = self._avisos(rs)
+            ativos, conferidos = self._separar_avisos(rs)
+            avisos = [a["texto"] for a in ativos]
             return {
                 "ok": not avisos,
                 "integridade": True,
                 "registros": len(rs),
                 "avisos": avisos,
+                "avisos_conferidos": [a["texto"] for a in conferidos],
                 "premissas": self._premissas(rs),
                 "cobertura": "Cobertura declarada não comprova que todos os gastos foram fornecidos.",
             }, exported

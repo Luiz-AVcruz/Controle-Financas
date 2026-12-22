@@ -78,6 +78,21 @@
 
   <dialog id="financial-dialog" class="dialog"><form id="financial-form"><div class="dialog-head"><div><h2 id="financial-dialog-title">Novo registro</h2></div><button class="icon-button" type="button" data-close="financial-dialog" aria-label="Fechar">×</button></div><div id="financial-fields" class="form-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="financial-dialog">Cancelar</button><button class="button primary" type="submit">Revisar cadastro</button></div></form></dialog>
   <dialog id="edit-dialog" class="dialog"><form id="edit-form"><div class="dialog-head"><div><h2 id="dialog-title">Editar registro</h2></div><button class="icon-button" type="button" data-close="edit-dialog" aria-label="Fechar">×</button></div><div id="edit-fields" class="form-fields"></div><label class="field"><span>Motivo da alteração</span><textarea name="motivo" required minlength="4" rows="2" placeholder="Ex.: valor conferido no comprovante"></textarea></label><div class="dialog-actions"><button class="button quiet" type="button" data-close="edit-dialog">Cancelar</button><button class="button quiet" id="review-annul" type="button" hidden>Revisar anulação</button><button class="button primary" id="review-edit" type="submit">Revisar alteração</button></div></form></dialog>
+  <dialog id="check-dialog" class="dialog" aria-labelledby="check-title">
+    <form id="check-form">
+      <div class="dialog-head">
+        <h2 id="check-title"></h2>
+        <button class="icon-button" type="button" data-close="check-dialog" aria-label="Fechar">×</button>
+      </div>
+      <p id="check-text"></p>
+      <label class="field"><span>O que você conferiu?</span><textarea name="motivo" rows="2" required minlength="4" placeholder="Ex.: diferença de centavos conferida na fatura"></textarea></label>
+      <p id="check-note" class="muted"></p>
+      <div class="dialog-actions">
+        <button class="button quiet" type="button" data-close="check-dialog">Cancelar</button>
+        <button class="button primary" type="submit">Revisar</button>
+      </div>
+    </form>
+  </dialog>
   <dialog id="subscriptions-dialog" class="dialog" aria-labelledby="subscriptions-title"><div class="dialog-head"><div><h2 id="subscriptions-title">Assinaturas e planos</h2><p class="muted" id="subscriptions-month"></p></div><button class="icon-button" type="button" data-close="subscriptions-dialog" aria-label="Fechar assinaturas" autofocus>×</button></div><p id="subscriptions-total"></p><div id="subscriptions-content"></div></dialog>
   <dialog id="settle-dialog" class="dialog"><form id="settle-form"><div class="dialog-head"><div><h2 id="settle-title">Registrar pagamento</h2></div><button class="icon-button" type="button" data-close="settle-dialog" aria-label="Fechar">×</button></div><p id="settle-balance" class="muted"></p><ul id="settle-items" hidden></ul><div class="form-fields"><label class="field"><span>Valor recebido ou pago</span><input name="valor" inputmode="decimal" placeholder="0,00" required></label><label class="field"><span>Data</span><input name="data" type="date" required></label><label class="field span-2"><span>Motivo ou referência</span><textarea name="motivo" rows="2" required minlength="4" placeholder="Confirmação do acerto"></textarea></label></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="settle-dialog">Cancelar</button><button class="button primary" type="submit">Revisar acerto</button></div></form></dialog>
   <dialog id="review-dialog" class="dialog"><div class="dialog-head"><div><h2>Revisão da alteração</h2></div><button class="icon-button" id="close-review" type="button" aria-label="Fechar">×</button></div><div id="review-content"></div><div class="dialog-actions"><button class="button quiet" id="back-review" type="button">Voltar</button><button class="button primary" id="confirm-save" type="button">Salvar</button></div></dialog>

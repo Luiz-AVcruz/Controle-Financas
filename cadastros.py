@@ -18,6 +18,10 @@ OPERACOES = {
     "registrar_previsao",
     "salvar_pessoa_acerto",
     "remover_pessoa_acerto",
+    "conferir_aviso",
+    "voltar_aviso",
+    "resolver_pendencia",
+    "reabrir_pendencia",
     "criar_renda",
     "criar_meta_destinacao",
     "criar_aporte",
@@ -170,6 +174,50 @@ def construir(b, p):
         exigir(r["tipo"] == "pessoa_acerto" and r["dados"]["ativa"], "Pessoa salva inválida")
         x = r["dados"]
         corrigir(rid, dict(x, ativa=False, origens=[*x["origens"], origem]))
+    elif op == "conferir_aviso":
+        exigir(bool(p.get("motivo")), "Informe o que você conferiu")
+        aviso = next((a for a in b._separar_avisos(rs)[0] if a["chave"] == p.get("chave")), None)
+        exigir(
+            aviso is not None and aviso["impressao"] == p.get("impressao"),
+            "O aviso mudou. Atualize os dados antes de conferir",
+        )
+        exigir(aviso["impressao"] is not None, "Este aviso só sai da lista quando o registro for corrigido")
+        x = dict(
+            chave=aviso["chave"],
+            impressao=aviso["impressao"],
+            descricao=aviso["titulo"],
+            data=dt.date.today().isoformat(),
+            ativa=True,
+            origens=[origem],
+        )
+        anterior = next(
+            (
+                rid
+                for rid, r in rs.items()
+                if r["tipo"] == "conferencia" and r["dados"]["chave"] == aviso["chave"]
+            ),
+            None,
+        )
+        if anterior:
+            corrigir(anterior, dict(x, origens=[*rs[anterior]["dados"]["origens"], origem]))
+        else:
+            novo("conferencia", x)
+    elif op == "voltar_aviso":
+        rid = p.get("id")
+        r = versao(rid, p.get("versao"))
+        exigir(r["tipo"] == "conferencia" and r["dados"]["ativa"], "Conferência inválida")
+        x = r["dados"]
+        corrigir(rid, dict(x, ativa=False, origens=[*x["origens"], origem]))
+    elif op in ("resolver_pendencia", "reabrir_pendencia"):
+        resolver = op == "resolver_pendencia"
+        exigir(not resolver or bool(p.get("motivo")), "Informe como a pendência foi resolvida")
+        rid = p.get("id")
+        r = versao(rid, p.get("versao"))
+        exigir(
+            r["tipo"] == "pendencia" and r["dados"]["resolvida"] is not resolver,
+            "A pendência mudou. Atualize os dados",
+        )
+        corrigir(rid, dict(r["dados"], resolvida=resolver))
     elif op == "criar_categoria":
         x = {"nome": p.get("nome"), "ativa": True, "origens": [origem]}
         if p.get("pai_id"):

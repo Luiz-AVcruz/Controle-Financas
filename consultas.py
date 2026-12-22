@@ -1,15 +1,90 @@
 """Consultas e relatórios calculados sobre uma leitura verificada da base."""
 
 import datetime as dt
+import hashlib
 import json
 from decimal import Decimal, ROUND_HALF_UP
 
 from validacao import chave_pessoa, data, exigir, mesval, referente, somames, validar
 
 
+def _reais(n):
+    inteiro_, resto = divmod(abs(n), 100)
+    return f"{'-' if n < 0 else ''}R$ {inteiro_:,}".replace(",", ".") + f",{resto:02d}"
+
+
+def _valor(x):
+    n = x.get("valor_centavos")
+    if n is None:
+        return "valor não informado"
+    return _reais(n) if x["moeda"] == "BRL" else f"{_reais(n).replace('R$ ', '')} {x['moeda']}"
+
+
+def _dia(iso):
+    return "/".join(reversed(iso.split("-")))
+
+
+def _faturas_superadas(rs):
+    """Fotografias cujos lançamentos estão todos em outra mais completa do mesmo vencimento."""
+    faturas = [
+        (
+            id_,
+            r["dados"]["vencimento"],
+            {c["registro"] for c in r["dados"]["componentes"] if "registro" in c},
+            max(rs[o["fonte"]]["dados"]["data"] for o in r["dados"]["origens"]),
+        )
+        for id_, r in rs.items()
+        if r["tipo"] == "fatura" and not r["dados"].get("anulado")
+    ]
+    return {
+        id_
+        for id_, vencimento, itens, lida in faturas
+        if itens
+        and any(
+            outra != id_
+            and vencimento == outro_vencimento
+            and (itens < outros or (itens == outros and lida < outra_lida))
+            for outra, outro_vencimento, outros, outra_lida in faturas
+        )
+    }
+
+
 class Consultas:
     def _avisos(self, rs):
+        """Textos dos avisos que ainda pedem conferência."""
+        return [a["texto"] for a in self._separar_avisos(rs)[0]]
+
+    def _separar_avisos(self, rs):
+        """Separa os avisos ativos dos conferidos. Um valor diferente volta a avisar."""
+        conferencias = {
+            r["dados"]["chave"]: dict(r["dados"], id=id_, versao=r["versao"])
+            for id_, r in rs.items()
+            if r["tipo"] == "conferencia" and r["dados"]["ativa"]
+        }
+        ativos, conferidos = [], []
+        for aviso in self._avisos_detalhados(rs):
+            feita = conferencias.get(aviso["chave"])
+            if feita and feita["impressao"] == aviso["impressao"]:
+                conferidos.append(dict(aviso, conferencia=feita))
+            else:
+                ativos.append(aviso)
+        return ativos, conferidos
+
+    @staticmethod
+    def _avisos_detalhados(rs):
         avisos = []
+
+        def avisar(chave, texto, titulo, registro=None, valores=None):
+            """Só avisos com valores comparáveis podem ser marcados como conferidos."""
+            impressao = None
+            if valores is not None:
+                conteudo = json.dumps([chave, valores], ensure_ascii=False)
+                impressao = hashlib.sha256(conteudo.encode()).hexdigest()
+            avisos.append(
+                dict(chave=chave, texto=texto, titulo=titulo, registro=registro, impressao=impressao)
+            )
+
+        superadas = _faturas_superadas(rs)
         usados = {}
         for id_, r in rs.items():
             x = r["dados"]
@@ -24,8 +99,12 @@ class Consultas:
                         moeda=rs[x["compra"]]["dados"]["moeda"],
                     )
                     if "origens_cancelamento" in esperado:
-                        avisos.append(
-                            f"{id_}: parcela cobrada após confirmação de cancelamento; conferir fonte"
+                        avisar(
+                            f"cancelada:{id_}",
+                            f"{id_}: parcela cobrada após confirmação de cancelamento; conferir fonte",
+                            f"{x['descricao']}: parcela cobrada depois do cancelamento confirmado",
+                            id_,
+                            [x["valor_centavos"], x["data"]],
                         )
                 if "compromisso" in x:
                     c = rs[x["compromisso"]]["dados"]
@@ -33,36 +112,78 @@ class Consultas:
                     esperado = dict(fase, data=x["ocorrencia"])
                 if esperado:
                     if x["moeda"] != esperado["moeda"] or x["valor_centavos"] != esperado["valor_centavos"]:
-                        avisos.append(f"{id_}: valor/moeda diverge do cronograma; conferir fonte")
+                        avisar(
+                            f"valor-cronograma:{id_}",
+                            f"{id_}: valor/moeda diverge do cronograma; conferir fonte",
+                            f"{x['descricao']}: cobrado {_valor(x)}, previsto {_valor(esperado)}",
+                            id_,
+                            [x["moeda"], x["valor_centavos"], esperado["moeda"], esperado["valor_centavos"]],
+                        )
                     efetiva = x.get("vencimento", x["data"])
                     if efetiva != esperado["data"]:
-                        avisos.append(f"{id_}: data diverge do cronograma ({efetiva} / {esperado['data']})")
+                        avisar(
+                            f"data-cronograma:{id_}",
+                            f"{id_}: data diverge do cronograma ({efetiva} / {esperado['data']})",
+                            f"{x['descricao']}: data {_dia(efetiva)}, prevista para {_dia(esperado['data'])}",
+                            id_,
+                            [efetiva, esperado["data"]],
+                        )
             if t == "pendencia" and not x["resolvida"] and x.get("classe") != "planejamento":
-                avisos.append(f"{id_}: {x['descricao']}")
+                avisar(f"pendencia:{id_}", f"{id_}: {x['descricao']}", x["descricao"], id_)
             if t in ("cobranca", "ajuste") and (
                 x["moeda"] != "BRL" or x["valor_centavos"] is None or x["evidencia"] == "pendente"
             ):
-                avisos.append(f"{id_}: valor em reais ou evidência pendente; excluído do total conhecido")
+                avisar(
+                    f"sem-valor:{id_}",
+                    f"{id_}: valor em reais ou evidência pendente; excluído do total conhecido",
+                    f"{x['descricao']}: falta confirmar o valor em reais. Fora do total",
+                    id_,
+                )
             if t == "ajuste" and x["natureza"] == "estorno" and "cobranca" not in x and "compra" not in x:
-                avisos.append(
-                    f"{id_}: estorno sem cobrança vinculada; não tratado como receita ou valor a receber"
+                avisar(
+                    f"estorno-sem-vinculo:{id_}",
+                    f"{id_}: estorno sem cobrança vinculada; não tratado como receita ou valor a receber",
+                    f"{x['descricao']}: estorno de {_dia(x['data'])} sem cobrança vinculada",
+                    id_,
+                    [x["valor_centavos"], x["data"]],
                 )
             if t == "compra" and not x["cronograma"]:
-                avisos.append(f"{id_}: compra sem cronograma; projeção incompleta")
+                avisar(
+                    f"sem-cronograma:{id_}",
+                    f"{id_}: compra sem cronograma; projeção incompleta",
+                    f"{x['descricao']}: compra sem parcelas cadastradas. Previsão incompleta",
+                    id_,
+                )
             if t == "fatura":
+                nome = f"Fatura de {_dia(x['vencimento'])}"
                 total = sum(
                     rs[c["registro"]]["dados"]["valor_centavos"] if "registro" in c else c["valor_centavos"]
                     for c in x["componentes"]
                 )
                 if x.get("linhas_pendentes"):
-                    avisos.append(f"{id_}: {x['linhas_pendentes']} linha(s) do OFX a conciliar")
-                if total != x["total_centavos"]:
-                    avisos.append(f"{id_}: fatura diverge {x['total_centavos'] - total} centavos")
+                    avisar(
+                        f"linhas-pendentes:{id_}",
+                        f"{id_}: {x['linhas_pendentes']} linha(s) do OFX a conciliar",
+                        f"{nome}: {x['linhas_pendentes']} linha(s) a conciliar. Importe o arquivo novamente",
+                    )
+                if total != x["total_centavos"] and id_ not in superadas:
+                    avisar(
+                        f"total-fatura:{id_}",
+                        f"{id_}: fatura diverge {x['total_centavos'] - total} centavos",
+                        f"{nome}: os itens somam {_reais(total)} e o total informado é {_reais(x['total_centavos'])}",
+                        valores=[x["total_centavos"], total],
+                    )
                 for co in x["componentes"]:
                     if "registro" in co and not id_.startswith("fatura-ofx-"):
                         rid = co["registro"]
                         if rid in usados:
-                            avisos.append(f"{rid}: componente usado em duas faturas")
+                            avisar(
+                                f"duas-faturas:{rid}",
+                                f"{rid}: componente usado em duas faturas",
+                                f"{rs[rid]['dados']['descricao']}: lançamento presente em duas faturas",
+                                rid,
+                                [usados[rid], id_],
+                            )
                         usados[rid] = id_
                 fontes = {o["fonte"] for o in x["origens"]}
                 for rid, rr in rs.items():
@@ -75,7 +196,13 @@ class Consultas:
                         and fontes & {o["fonte"] for o in d["origens"]}
                         and rid not in {co.get("registro") for co in x["componentes"]}
                     ):
-                        avisos.append(f"{id_}: lançamento {rid} da mesma fonte fora da composição")
+                        avisar(
+                            f"fora-da-fatura:{id_}:{rid}",
+                            f"{id_}: lançamento {rid} da mesma fonte fora da composição",
+                            f"{nome}: {d['descricao']}, de {_valor(d)}, ficou fora dos itens",
+                            rid,
+                            [d["valor_centavos"], d["data"]],
+                        )
         # Similarity is a warning, not an instruction to merge legitimate purchases.
         similares = {}
         for id_, r in rs.items():
@@ -83,7 +210,14 @@ class Consultas:
                 x = r["dados"]
                 k = (x["descricao"].casefold(), x["data"], x["valor_centavos"], x["moeda"])
                 if k in similares:
-                    avisos.append(f"Possível duplicação: {similares[k]} / {id_}; conferir fontes")
+                    par = sorted([similares[k], id_])
+                    avisar(
+                        "duplicacao:" + ":".join(par),
+                        f"Possível duplicação: {similares[k]} / {id_}; conferir fontes",
+                        f"Possível duplicação: {x['descricao']}, {_valor(x)} em {_dia(x['data'])}",
+                        id_,
+                        list(k),
+                    )
                 similares[k] = id_
         return avisos
 

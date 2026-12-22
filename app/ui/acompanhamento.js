@@ -2,7 +2,18 @@
 window.FinancasAcompanhamento = (() => {
   const known = Number.isSafeInteger;
 
-  function render({ state = {}, content, mes, esc, cents, dateLabel, monthLabel, openEdit, openEntries }) {
+  function render({
+    state = {},
+    content,
+    mes,
+    esc,
+    cents,
+    dateLabel,
+    monthLabel,
+    openEdit,
+    openEntries,
+    checkIssue,
+  }) {
     const reports = state.meses || [],
       analyses = state.analises || [],
       regs = state.registros || {};
@@ -136,9 +147,12 @@ window.FinancasAcompanhamento = (() => {
       .join('');
 
     const issues = [],
-      generalIssues = [];
-    const addIssue = (list, key, text, id, entries = false) => {
-      if (text && !list.some((i) => i.key === key)) list.push({ key, text, id, entries });
+      generalIssues = [],
+      baseWarnings = state.avisos_base || [],
+      baseTexts = new Set(baseWarnings.map((a) => a.texto));
+    const editable = (id) => (regs[id] && state.editaveis?.[regs[id].tipo] ? id : null);
+    const addIssue = (list, key, text, id, entries = false, check = null) => {
+      if (text && !list.some((i) => i.key === key)) list.push({ key, text, id, entries, check });
     };
     for (const p of state.pendencias || []) {
       if (p.mes && p.mes !== selectedMonth) continue;
@@ -146,13 +160,25 @@ window.FinancasAcompanhamento = (() => {
         p.mes ? issues : generalIssues,
         `p:${p.id || p.descricao || p.texto}`,
         p.descricao || p.texto || p.contexto || 'Pendência registrada',
-        p.id_registro ||
-          p.registro_id ||
-          (regs[p.registro] && state.editaveis?.[regs[p.registro].tipo] ? p.registro : null),
+        p.id_registro || p.registro_id || editable(p.registro),
+        false,
+        Number.isInteger(p.versao) ? { acao: 'resolver', id: p.id, versao: p.versao } : null,
+      );
+    }
+    for (const a of baseWarnings) {
+      if (regs[a.registro]?.tipo === 'pendencia') continue;
+      addIssue(
+        generalIssues,
+        `b:${a.chave}`,
+        a.titulo,
+        editable(a.registro),
+        false,
+        a.impressao ? { acao: 'conferir', chave: a.chave, impressao: a.impressao } : null,
       );
     }
     for (const a of analyses.filter((x) => x.mes === selectedMonth)) {
-      for (const aviso of a.avisos || []) addIssue(issues, `a:${selectedMonth}:${aviso}`, aviso);
+      for (const aviso of a.avisos || [])
+        if (!baseTexts.has(aviso)) addIssue(issues, `a:${selectedMonth}:${aviso}`, aviso);
       for (const i of a.fora_total || [])
         addIssue(
           issues,
@@ -172,7 +198,7 @@ window.FinancasAcompanhamento = (() => {
           );
     }
     for (const aviso of reports.find((m) => m.mes === selectedMonth)?.avisos || [])
-      addIssue(issues, `a:${selectedMonth}:${aviso}`, aviso);
+      if (!baseTexts.has(aviso)) addIssue(issues, `a:${selectedMonth}:${aviso}`, aviso);
     for (const p of state.posicoes || [])
       if (
         p.data?.slice(0, 7) === selectedMonth &&
@@ -186,6 +212,32 @@ window.FinancasAcompanhamento = (() => {
           p.id_registro || p.registro_id || p.id,
         );
 
+    const checks = [];
+    const checkButton = (check, text, label) => {
+      if (!check || !checkIssue) return '';
+      checks.push({ ...check, texto: text });
+      return `<button type="button" class="table-action" data-check-issue="${checks.length - 1}">${label}</button>`;
+    };
+    const issueRow = (i) =>
+      `<li>${esc(i.text)} <span class="inline-actions">${i.id ? `<button type="button" class="table-action" data-open-record="${esc(i.id)}" ${i.entries ? 'data-open-entries' : ''}>Abrir registro</button>` : ''}${checkButton(i.check, i.text, i.check?.acao === 'resolver' ? 'Resolver' : 'Marcar como conferido')}</span></li>`;
+    const closed = [
+      ...(state.avisos_conferidos || []).map((a) => ({
+        text: a.titulo,
+        note: `Conferido em ${dateLabel(a.data)} · ${a.motivo}`,
+        check: { acao: 'voltar', id: a.id, versao: a.versao },
+        label: 'Voltar a avisar',
+      })),
+      ...(state.pendencias_resolvidas || []).map((p) => ({
+        text: p.descricao,
+        note: 'Pendência resolvida',
+        check: { acao: 'reabrir', id: p.id, versao: p.versao },
+        label: 'Reabrir',
+      })),
+    ];
+    const closedIssues = closed.length
+      ? `<details class="provenance"><summary>Conferidos e resolvidos (${closed.length})</summary><ul>${closed.map((i) => `<li>${esc(i.text)}<div class="sub-text">${esc(i.note)}</div>${checkButton(i.check, i.text, i.label)}</li>`).join('')}</ul></details>`
+      : '';
+
     const previous = content.querySelector?.('[data-tracking-view][aria-pressed=true]')?.dataset.trackingView;
     content.innerHTML = `<section class="panel panel-pad" aria-labelledby="page-title">
       <nav class="control-group tracking-nav" aria-label="Seções de acompanhamento"><button type="button" class="button" data-tracking-view="fixos" aria-pressed="true">Custo fixo</button><button type="button" class="button" data-tracking-view="calendario" aria-pressed="false">Calendário</button><button type="button" class="button" data-tracking-view="vinculos" aria-pressed="false">Previsto e realizado</button><button type="button" class="button" data-tracking-view="pendencias" aria-pressed="false">Pendências</button></nav>
@@ -198,7 +250,7 @@ window.FinancasAcompanhamento = (() => {
       <section id="acompanhamento-vinculos" class="horizon-section" data-tracking-panel="vinculos" hidden><h2>Previsão do vínculo e realizado · ${esc(monthName(selectedMonth))}</h2><p class="muted">Só entram cobranças realizadas com vínculo explícito à previsão, ao compromisso ou à parcela de origem. A comparação usa o cronograma atual e exclui cobranças com evidência pendente.</p>
         <div class="table-wrap"><table><thead><tr><th>Data realizada</th><th>Vínculo</th><th class="numeric">Previsto no vínculo</th><th class="numeric">Realizado</th><th class="numeric">Diferença</th></tr></thead><tbody>${comparisonRows || '<tr><td colspan="5" class="empty">Nenhuma cobrança realizada com vínculo comparável.</td></tr>'}</tbody></table></div>
       </section>
-      <section id="acompanhamento-pendencias" class="horizon-section" data-tracking-panel="pendencias" hidden><h2>Pendências de ${esc(monthName(selectedMonth))}</h2>${issues.length ? `<ul>${issues.map((i) => `<li>${esc(i.text)} ${i.id ? `<button type="button" class="table-action" data-open-record="${esc(i.id)}" ${i.entries ? 'data-open-entries' : ''}>Abrir registro</button>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Nenhuma pendência do mês.</p>'}<h3>Avisos gerais da base</h3>${generalIssues.length ? `<ul>${generalIssues.map((i) => `<li>${esc(i.text)} ${i.id ? `<button type="button" class="table-action" data-open-record="${esc(i.id)}">Abrir registro</button>` : ''}</li>`).join('')}</ul>` : '<p class="empty">Nenhum aviso geral.</p>'}</section>
+      <section id="acompanhamento-pendencias" class="horizon-section" data-tracking-panel="pendencias" hidden><h2>Pendências de ${esc(monthName(selectedMonth))}</h2>${issues.length ? `<ul>${issues.map(issueRow).join('')}</ul>` : '<p class="empty">Nenhuma pendência do mês.</p>'}<h3>Avisos gerais da base${generalIssues.length ? ` (${generalIssues.length})` : ''}</h3>${generalIssues.length ? `<ul>${generalIssues.map(issueRow).join('')}</ul>` : '<p class="empty">Nenhum aviso geral.</p>'}${closedIssues}</section>
     </section>`;
     content.querySelectorAll('[data-tracking-view]').forEach((button) =>
       button.addEventListener('click', () => {
@@ -211,6 +263,11 @@ window.FinancasAcompanhamento = (() => {
       }),
     );
     if (previous) content.querySelector(`[data-tracking-view="${previous}"]`)?.click();
+    content
+      .querySelectorAll('[data-check-issue]')
+      .forEach((button) =>
+        button.addEventListener('click', () => checkIssue(checks[Number(button.dataset.checkIssue)])),
+      );
     content.querySelectorAll('[data-open-record]').forEach((button) =>
       button.addEventListener('click', () => {
         if (button.hasAttribute('data-open-entries')) openEntries?.(button.dataset.openRecord);

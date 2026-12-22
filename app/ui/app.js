@@ -270,6 +270,7 @@
         mes: monthInput.value,
         openEdit,
         openEntries,
+        checkIssue,
         esc,
         cents,
         dateLabel,
@@ -342,6 +343,7 @@
         aulas: 'Aulas pré-pagas',
         posicao: 'Posição de saldos',
         pendencia: 'Pendência',
+        conferencia: 'Conferência de aviso',
         renda: 'Renda',
         meta_destinacao: 'Meta de destinação',
         aporte: 'Aporte',
@@ -899,6 +901,49 @@
       setNotice(errorText(err), 'error');
     }
   });
+  let issueCheck = null;
+  async function checkIssue(check) {
+    if (check.acao === 'voltar' || check.acao === 'reabrir') {
+      try {
+        await prepare(
+          {
+            operacao: check.acao === 'voltar' ? 'voltar_aviso' : 'reabrir_pendencia',
+            id: check.id,
+            versao: check.versao,
+          },
+          check.acao === 'voltar' ? 'Voltar a avisar' : 'Reabrir pendência',
+        );
+      } catch {
+        /* A mensagem já foi exibida. */
+      }
+      return;
+    }
+    issueCheck = check;
+    const resolver = check.acao === 'resolver';
+    $('#check-title').textContent = resolver ? 'Resolver pendência' : 'Marcar aviso como conferido';
+    $('#check-text').textContent = check.texto;
+    $('#check-note').textContent = resolver
+      ? 'A pendência sai da lista e continua no histórico.'
+      : 'O aviso sai da lista e volta se os valores mudarem. Nenhum lançamento é alterado.';
+    $('#check-form').reset();
+    $('#check-dialog').showModal();
+  }
+  $('#check-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const motivo = new FormData(e.currentTarget).get('motivo').trim();
+    try {
+      if (!motivo) throw Error('Informe o que você conferiu.');
+      const { acao, id, versao, chave, impressao } = issueCheck;
+      await prepare(
+        acao === 'resolver'
+          ? { operacao: 'resolver_pendencia', id, versao, motivo }
+          : { operacao: 'conferir_aviso', chave, impressao, motivo },
+        `${$('#check-title').textContent}\n${issueCheck.texto}\nMotivo: ${motivo}`,
+      );
+    } catch (err) {
+      setNotice(errorText(err), 'error');
+    }
+  });
   function humanPreview(value, completo = false) {
     const labels = {
       quantidade_linhas: 'Linhas do extrato',
@@ -931,6 +976,7 @@
       depois: 'Depois',
       nome: 'Nome',
       ativa: 'Ativa',
+      resolvida: 'Resolvida',
       pai_id: 'Categoria principal',
       descricao: 'Descrição',
       detalhe: 'Detalhe',
@@ -979,6 +1025,10 @@
       'previsao',
       'servico',
       'sessao_servico',
+      'chave',
+      'impressao',
+      'registro',
+      'classe',
     ]);
     const lines = [];
     function walk(v, k = '', depth = 0) {
@@ -1103,7 +1153,7 @@
       $('#statement-dialog[open]')?.close();
       $('#new-dialog[open]')?.close();
       $('#settle-dialog[open]')?.close();
-      for (const name of ['edit', 'financial', 'classify', 'register', 'person', 'categories']) {
+      for (const name of ['edit', 'check', 'financial', 'classify', 'register', 'person', 'categories']) {
         $(`#${name}-dialog[open]`)?.close();
       }
       content.querySelectorAll('dialog[open]').forEach((dialog) => dialog.close());

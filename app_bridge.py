@@ -93,6 +93,7 @@ def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
         destinacao = consultar_destinacao(rs, analises[referencias.index(mes)], renda)
         relatorios = {m["mes"]: (m, a) for m, a in zip(meses, analises)}
         saldo_base = _consultar_saldo_base(b, (prova, e), relatorios)
+        avisos_base, conferidos = b._separar_avisos(rs)
         return dict(
             registros=rs,
             mes_selecionado=mes,
@@ -110,9 +111,25 @@ def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
             destinacao=destinacao,
             saldo_base=saldo_base,
             pendencias=[
-                dict(r["dados"], id=i)
+                dict(r["dados"], id=i, versao=r["versao"])
                 for i, r in rs.items()
                 if r["tipo"] == "pendencia" and not r["dados"]["resolvida"]
+            ],
+            pendencias_resolvidas=[
+                dict(r["dados"], id=i, versao=r["versao"])
+                for i, r in rs.items()
+                if r["tipo"] == "pendencia" and r["dados"]["resolvida"]
+            ],
+            avisos_base=avisos_base,
+            avisos_conferidos=[
+                dict(
+                    id=a["conferencia"]["id"],
+                    versao=a["conferencia"]["versao"],
+                    titulo=a["titulo"],
+                    data=a["conferencia"]["data"],
+                    motivo=a["conferencia"]["origens"][-1]["localizador"],
+                )
+                for a in conferidos
             ],
             atualizado=e["auditoria"][-1]["instante"] if e["auditoria"] else None,
             editaveis={t: s.split() for t, s in EDITAVEIS.items()},

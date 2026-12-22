@@ -22,6 +22,8 @@ A tabela mostra 12 meses de custo fixo pessoal equivalente, com os compromissos 
 
 No mês selecionado, confira o calendário, os vínculos entre previsão e cobrança e as pendências. A comparação usa os valores pessoais do cronograma atual. Avisos gerais da base também aparecem nessa tela.
 
+Em **Pendências**, use **Marcar como conferido** quando um aviso não exigir correção, como uma diferença de centavos já verificada. Informe o que conferiu. O aviso sai da lista e volta se os valores mudarem. Nenhum lançamento ou total é alterado. Use **Resolver** para encerrar uma pendência. Em **Conferidos e resolvidos**, você pode reabrir os dois. Avisos de dados incompletos só saem quando o registro for corrigido. Quando há várias leituras da mesma fatura, só a mais completa avisa sobre a diferença do total.
+
 ## Planejamento
 
 Em **Planejamento**, compare os próximos 12 meses com um cenário. Você pode mudar o preço ou retirar uma previsão, para uma cobrança ou para o restante da série. Também dá para incluir uma despesa pontual, um extra na fatura, uma assinatura ou uma compra parcelada. Os lançamentos já registrados entram nos dois lados da comparação.

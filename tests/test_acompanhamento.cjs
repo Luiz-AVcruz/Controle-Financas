@@ -58,4 +58,32 @@ assert.match(html,/Pendências de 2026-12/);
 assert.match(html,/Avisos gerais da base/);
 assert.match(html,/Calendário financeiro · 2026-12/);
 assert.match(html,/Previsão do vínculo e realizado · 2026-12/);
+
+// Avisos da base aparecem uma vez, com texto legível e a ação correspondente.
+const botoes={};
+const comAcoes={innerHTML:'',querySelectorAll:q=>q==='[data-check-issue]'
+  ?[...comAcoes.innerHTML.matchAll(/data-check-issue="(\d+)">([^<]+)</g)].map(([,n,texto])=>({dataset:{checkIssue:n},addEventListener:(_,f)=>{botoes[texto]=f}})):[]};
+const recebidos=[];
+state.pendencias=[{id:'p1',versao:3,descricao:'Revisar titularidade'}];
+state.registros.p1={tipo:'pendencia',dados:{}};
+state.avisos_base=[
+  {chave:'pendencia:p1',texto:'p1: Revisar titularidade',titulo:'Revisar titularidade',registro:'p1',impressao:null},
+  {chave:'total-fatura:f',texto:'f: fatura diverge 2 centavos',titulo:'Fatura de 09/01/2027: total <diferente>',registro:null,impressao:'abc'},
+  {chave:'sem-valor:bill',texto:'bill: sem valor',titulo:'Energia sem valor',registro:'bill',impressao:null},
+];
+state.meses[1].avisos=[...state.avisos_base.map(a=>a.texto),'Aviso só do mês'];
+state.avisos_conferidos=[{id:'c1',versao:1,titulo:'Já conferido',data:'2026-12-02',motivo:'Visto na fatura'}];
+state.pendencias_resolvidas=[{id:'p0',versao:2,descricao:'Antiga'}];
+sandbox.window.FinancasAcompanhamento.render({state,content:comAcoes,mes:'2026-12',esc:s=>String(s).replaceAll('<','&lt;'),cents:String,dateLabel:s=>s,monthLabel:m=>m,checkIssue:c=>recebidos.push(c)});
+const lista=comAcoes.innerHTML;
+assert.doesNotMatch(lista,/fatura diverge 2 centavos/);
+assert.match(lista,/total &lt;diferente>/);
+assert.match(lista,/Aviso só do mês/);
+assert.match(lista,/Avisos gerais da base \(3\)/);
+assert.equal(lista.split('Revisar titularidade').length,2);
+assert.equal(lista.split('Marcar como conferido').length,2,'dado incompleto não pode ser dispensado');
+assert.match(lista,/Conferidos e resolvidos \(2\)/);
+for(const nome of ['Resolver','Marcar como conferido','Voltar a avisar','Reabrir']) botoes[nome]();
+assert.deepEqual(JSON.parse(JSON.stringify(recebidos.map(({acao,id,versao,chave})=>[acao,id??chave,versao??null]))),
+  [['resolver','p1',3],['conferir','total-fatura:f',null],['voltar','c1',1],['reabrir','p0',2]]);
 console.log('Acompanhamento: custo, calendário, vínculos e pendências separados: aprovado');
