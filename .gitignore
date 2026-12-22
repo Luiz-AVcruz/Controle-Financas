@@ -5,20 +5,17 @@
 __pycache__/
 *.pyc
 /Finanças/
-/docs/ESTADO.md
-/docs/USO-LOCAL.md
 /app/src-tauri/target/
 /.operacao.lock
 
 # Rotinas e material do controle pessoal.
 /AGENTS.md
+/docs/
 /.agents/
 /.aws/
 /.claude/
 /.codex/
 /skills-lock.json
-/docs/PLUGGY.md
-/docs/VALIDACAO.md
 /consultar_pluggy.py
 /importador_ofx.py
 /atualizar_categorias.py
@@ -29,3 +26,6 @@ __pycache__/
 
 /node_modules/
 /.husky/_/
+
+/.ruff_cache/
+/.venv/
