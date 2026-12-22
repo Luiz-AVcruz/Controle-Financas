@@ -44,9 +44,11 @@ Registre os **Aportes realizados** na data em que ocorreram. Eles aparecem ao la
 
 A **Visão geral** mostra a renda recebida menos as despesas pessoais conhecidas do mês inteiro. O cálculo inclui previsões e exclui acertos e aportes. Quando houver itens fora do total, use **Conferir** para abrir a lista. Os filtros alteram a composição dos gastos, mantendo o resumo mensal. Use as setas para navegar e **Este mês** para voltar ao mês atual.
 
-Em **Acertos**, registre um pagamento ou recebimento na linha. Para quitar um grupo inteiro, confira nome, direção e total no cabeçalho da pessoa e revise os itens antes de salvar. A ação coletiva fica oculta durante a busca.
+Em **Acertos**, use **Receber** ou **Pagar** na linha para registrar o valor total ou parcial. Na coluna **Liquidado**, clique no valor sublinhado para consultar ou corrigir o histórico. Para quitar um grupo inteiro, confira o nome, a direção e o total no cabeçalho da pessoa e revise os itens antes de salvar. A busca filtra a lista e oculta a ação coletiva. Para consultar os saldos de uma pessoa, abra **Pessoas salvas** e escolha **Ver acertos**.
 
 Em **Novo registro**, alternar o tipo preserva os campos de cada formulário até o fim do cadastro. Em **Lançamentos**, abra **Detalhes** para consultar a origem, a parte de terceiros e o valor integral em janelas menores.
+
+Para compartilhar um acerto, clique em **Mensagem** no grupo da pessoa. A prévia reúne os itens em aberto daquele grupo em todas as páginas e respeita a busca. Em **Escolher itens**, desmarque o que quiser deixar de fora. O total já desconta pagamentos parciais. Confira as descrições e use **Copiar texto** para colar na conversa. O aplicativo não envia a mensagem nem dá baixa nos acertos.
 
 ## Importar uma fatura
 

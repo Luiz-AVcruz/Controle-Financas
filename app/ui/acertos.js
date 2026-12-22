@@ -2,7 +2,6 @@ window.FinancasAcertos = function ({
   getState,
   content,
   $,
-  cardTitle,
   esc,
   cents,
   dateLabel,
@@ -22,6 +21,131 @@ window.FinancasAcertos = function ({
     return (a.situacao_calculada || a.situacao) === 'acertado';
   }
 
+  function remaining(a) {
+    return settlementClosed(a) ? 0 : (a.restante_centavos ?? a.valor_centavos);
+  }
+
+  function icon(path) {
+    return `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  }
+
+  const arrow = icon('M5 19 19 5M6 5h13v13');
+
+  function shortDate(date) {
+    return `<time datetime="${esc(date)}" title="${esc(dateLabel(date))}">${esc(date.split('-').reverse().join('/'))}</time>`;
+  }
+
+  function openMessage(items) {
+    const dialog = $('#settlement-message');
+    const preview = $('#message-text');
+    const copy = $('#message-copy');
+    const status = $('#message-status');
+    const incoming = items[0].sentido === 'a_receber';
+    const choices = $('#message-choices');
+    const money = (amount) => cents(amount).replaceAll('\u00a0', ' ');
+    const lines = items.map((a) => {
+      const date = a.data ? ` (${a.data.split('-').reverse().join('/')})` : '';
+      const paid = a.liquidado_centavos ? ` (já descontei ${money(a.liquidado_centavos)})` : '';
+      return `${a.descricao.trim()}${date} — ${money(remaining(a))}${paid}`;
+    });
+    $('#message-title').textContent = `Mensagem para ${items[0].pessoa}`;
+    $('#message-direction').textContent = incoming ? 'A receber' : 'A pagar';
+    choices.hidden = items.length === 1;
+    choices.open = false;
+    $('#message-items').innerHTML = lines
+      .map((line) => `<label><input type="checkbox" checked> ${esc(line)}</label>`)
+      .join('');
+    function update() {
+      const selected = [];
+      let total = 0;
+      choices.querySelectorAll('input').forEach((box, i) => {
+        if (!box.checked) return;
+        selected.push(`• ${lines[i]}`);
+        total += remaining(items[i]);
+      });
+      $('#message-count').textContent = `Escolher itens (${selected.length} de ${items.length})`;
+      status.textContent = selected.length ? '' : 'Escolha pelo menos um item.';
+      copy.disabled = !selected.length;
+      const summary = incoming ? 'Sua parte ficou em' : 'Minha parte ficou em';
+      preview.value = selected.length ? `${selected.join('\n')}\n\n${summary} ${money(total)}.` : '';
+      preview.rows = Math.min(12, selected.length + 3);
+    }
+    choices.onchange = update;
+    update();
+    copy.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(preview.value);
+      } catch {
+        preview.focus();
+        preview.select();
+        if (!document.execCommand?.('copy')) {
+          status.textContent = 'O texto está selecionado. Use Ctrl+C para copiar.';
+          return;
+        }
+      }
+      status.textContent = 'Texto copiado!';
+    };
+    dialog.showModal();
+  }
+
+  function renderRow(a) {
+    const closed = settlementClosed(a);
+    const incoming = a.sentido === 'a_receber';
+    const status = closed ? 'Finalizado' : a.situacao_calculada === 'parcial' ? 'Parcial' : 'Pendente';
+    const history = a.liquidacoes || [];
+    const date = closed
+      ? history
+          .filter((l) => !l.anulado && l.data)
+          .map((l) => l.data)
+          .sort()
+          .at(-1)
+      : a.data_prevista;
+    const origin = a.data ? shortDate(a.data) : 'Sem data de origem';
+    const due = date
+      ? `${closed ? 'Em' : 'Prev.'} ${shortDate(date)}`
+      : closed
+        ? '<span title="Quitação sem data informada">Sem data</span>'
+        : '';
+    const paid = cents(a.liquidado_centavos ?? (closed ? a.valor_centavos : 0));
+    const id = esc(a.id);
+    const label = esc(a.descricao);
+    const badge = `<span class="settlement-status ${closed ? 'closed' : status === 'Parcial' ? 'partial' : ''}">${status}</span>`;
+    return `<tr class="settlement-row">
+      <th scope="row"><span class="primary-text">${label}</span>
+        <div class="settlement-meta">${origin}</div>
+      </th>
+      <td>${badge}${due ? `<div class="settlement-meta">${due}</div>` : ''}</td>
+      <td class="numeric money">${cents(a.valor_original_centavos ?? a.valor_centavos)}</td>
+      <td class="numeric money">${
+        history.length
+          ? `<button type="button" class="settlement-history" aria-expanded="false" aria-controls="history-${id}" title="Histórico de pagamentos (${history.length})" aria-label="${paid} · Histórico de pagamentos de ${label} (${history.length})">${paid}</button>`
+          : paid
+      }</td>
+      <td class="numeric money"><b>${cents(remaining(a))}</b></td>
+      <td><div class="settlement-actions">
+        ${closed ? '' : `<button type="button" class="table-action" data-settle="${id}" aria-label="Registrar ${incoming ? 'recebimento' : 'pagamento'} de ${label}">${incoming ? 'Receber' : 'Pagar'}</button>`}
+        <button type="button" class="table-action" data-edit="${id}" aria-label="Editar ${label}" title="Editar">
+          ${icon('m4 16 12-12a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4')}
+        </button>
+      </div></td>
+    </tr>${
+      history.length
+        ? `<tr class="settlement-detail" id="history-${id}" hidden><td colspan="6">
+      ${history
+        .map(
+          (l) => `<div class="settlement-movement">
+        <span>${incoming ? 'Recebido' : 'Pago'} · ${esc(dateLabel(l.data))}</span>
+        <b class="money">${cents(l.valor_centavos)}</b>
+        <span class="tag ${l.anulado ? 'amber' : 'green'}">${l.anulado ? 'Cancelado' : 'Registrado'}</span>
+        ${!l.anulado ? `<button type="button" class="table-action" data-edit="${esc(l.id)}">Corrigir</button>` : ''}
+      </div>`,
+        )
+        .join('')}
+    </td></tr>`
+        : ''
+    }`;
+  }
+
   function renderSavedPeople(people, selected) {
     const rows = people
       .map(
@@ -37,7 +161,7 @@ window.FinancasAcertos = function ({
     </tr>`,
       )
       .join('');
-    return `<section class="saved-people" aria-labelledby="saved-people-title">
+    return `<section id="saved-people" class="saved-people" hidden aria-labelledby="saved-people-title">
       <div class="section-head"><h2 id="saved-people-title">Pessoas salvas</h2><button type="button" class="button" data-save-person>＋ Salvar pessoa</button></div>
       ${
         rows
@@ -56,47 +180,37 @@ window.FinancasAcertos = function ({
     );
     const countClosed = all.filter(settlementClosed).length,
       countOpen = all.length - countClosed;
-    const groups = new Map();
-    for (const a of all) {
-      const key = personKey(a);
-      const g = groups.get(key) || { pessoa: a.pessoa, receber: 0, pagar: 0 };
-      const left = Number.isSafeInteger(a.restante_centavos)
-        ? a.restante_centavos
-        : settlementClosed(a)
-          ? 0
-          : a.valor_centavos;
-      if (a.sentido === 'a_receber') g.receber += left;
-      else g.pagar += left;
-      groups.set(key, g);
-    }
-    const vals = [...groups.values()];
-    const title =
-      settlementScope === 'pendentes'
-        ? 'Acertos pendentes'
-        : settlementScope === 'finalizados'
-          ? 'Histórico de acertos finalizados'
-          : 'Todos os acertos';
-    content.innerHTML = `${cardTitle(title, selected ? `Mostrando acertos de ${esc(selected.nome)}.` : 'Consulte o que falta acertar ou o histórico. Devoluções de dívidas permanecem separadas da renda.')}
-      ${selected ? '<button type="button" class="button" data-filter-person="">Todas as pessoas</button>' : ''}
-      <div class="settlement-summary"><div class="summary-tile"><span>A RECEBER · PENDENTES</span><b>${cents(vals.reduce((s, g) => s + g.receber, 0))}</b></div><div class="summary-tile"><span>A PAGAR · PENDENTES</span><b>${cents(vals.reduce((s, g) => s + g.pagar, 0))}</b></div></div>
-      <p class="muted settlement-total-scope">Totais gerais de acertos pendentes; a busca filtra apenas a listagem.</p>
-      <div class="settlement-tools"><div class="control-group" aria-label="Situação dos acertos">${[
+    const totals = { a_receber: 0, a_pagar: 0 };
+    for (const a of all) totals[a.sentido] += remaining(a);
+    content.innerHTML = `
+      <div class="settlement-summary settlement-balances" role="group" aria-label="Saldos pendentes">
+        ${selected ? `<button type="button" class="button" data-filter-person="" aria-label="Todas as pessoas, remover filtro de ${esc(selected.nome)}">${esc(selected.nome)} ×</button>` : ''}
+        <span class="incoming">${arrow}A receber <b class="money">${cents(totals.a_receber)}</b></span>
+        <span class="outgoing">${arrow}A pagar <b class="money">${cents(totals.a_pagar)}</b></span>
+        <button type="button" class="table-action" id="settlement-people" aria-controls="saved-people" aria-expanded="false">${icon('M3 20v-2a5 5 0 0 1 5-5h3a5 5 0 0 1 5 5v2M9.5 3a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7M16 4a3.5 3.5 0 0 1 0 6.5M18 14a5 5 0 0 1 3 4.5V20')}Pessoas salvas (${people.length})</button>
+      </div>
+      ${renderSavedPeople(people, settlementPerson)}
+      <div class="settlement-tools"><div class="settlement-tabs" role="group" aria-label="Situação dos acertos">${[
         ['pendentes', 'Pendentes', countOpen],
         ['finalizados', 'Finalizados', countClosed],
         ['todos', 'Todos', all.length],
       ]
         .map(
           ([id, label, n]) =>
-            `<button type="button" class="button ${settlementScope === id ? 'active' : ''}" data-settlement-scope="${id}" aria-pressed="${settlementScope === id}">${label} (${n})</button>`,
+            `<button type="button" class="button ${settlementScope === id ? 'active' : ''}" data-settlement-scope="${id}" aria-pressed="${settlementScope === id}">${label} <span>${n}</span></button>`,
         )
         .join(
           '',
-        )}</div><input class="search" id="settlement-search" aria-label="Buscar acertos por pessoa ou descrição" placeholder="Buscar pessoa ou descrição" value="${esc(settlementSearch)}"></div>
-      <p class="muted" id="settlement-result-count"></p>
-      <div class="settlement-groups" id="settlement-body"></div>
+        )}</div><label class="settlement-search">${icon('M18 10a7.5 7.5 0 1 1-15 0 7.5 7.5 0 1 1 15 0ZM16 16l5 5')}<input type="search" class="search" id="settlement-search" aria-label="Buscar acertos por pessoa ou descrição" placeholder="Pessoa ou descrição" value="${esc(settlementSearch)}"></label></div>
+      <p class="muted" id="settlement-result-count" role="status"></p>
+      <div id="settlement-body"></div>
       <div class="settlement-pagination" id="settlement-pagination" hidden><button type="button" class="button" id="settlement-prev">Anterior</button><span id="settlement-page-label"></span><button type="button" class="button" id="settlement-next">Próxima</button></div>
-      <p class="muted">Finalizados continuam disponíveis no histórico. Acertos confirmados sem data de pagamento mantêm essa informação em aberto.</p>
-      ${renderSavedPeople(people, settlementPerson)}`;
+      <p class="muted settlement-note">Os saldos mostram valores pendentes. Devoluções de dívidas ficam fora da renda.</p>`;
+    $('#settlement-people').addEventListener('click', (event) => {
+      const panel = $('#saved-people');
+      panel.hidden = !panel.hidden;
+      event.currentTarget.setAttribute('aria-expanded', String(!panel.hidden));
+    });
     function updateRows() {
       const query = settlementSearch.trim().toLocaleLowerCase('pt-BR');
       const list = all
@@ -116,59 +230,79 @@ window.FinancasAcertos = function ({
       settlementPage = Math.max(1, Math.min(settlementPage, pages));
       const start = (settlementPage - 1) * 25,
         shown = list.slice(start, start + 25);
-      $('#settlement-result-count').textContent = list.length
-        ? `${list.length} ${list.length === 1 ? 'acerto encontrado' : 'acertos encontrados'}${pages > 1 ? ` · exibindo ${start + 1} a ${start + shown.length}` : ''}`
-        : 'Nenhum acerto nesta visão.';
+      $('#settlement-result-count').textContent =
+        query || pages > 1
+          ? `${list.length} ${list.length === 1 ? 'acerto encontrado' : 'acertos encontrados'}${pages > 1 ? ` · exibindo ${start + 1} a ${start + shown.length}` : ''}${query ? ' · A busca filtra apenas a lista, sem alterar os saldos.' : ''}`
+          : '';
       if (shown.length) {
         const grouped = new Map();
         for (const a of shown) {
           const key = `${personKey(a)}\0${a.sentido}`;
-          const group = grouped.get(key) || { key, pessoa: a.pessoa, sentido: a.sentido, rows: [] };
+          const group = grouped.get(key) || { pessoa: a.pessoa, sentido: a.sentido, rows: [] };
           group.rows.push(a);
           grouped.set(key, group);
         }
-        $('#settlement-body').innerHTML = [...grouped.values()]
-          .map((group) => {
-            const pending = all.filter(
-              (a) =>
-                personKey(a) === personKey(group.rows[0]) &&
-                a.sentido === group.sentido &&
-                !settlementClosed(a) &&
-                (Number.isSafeInteger(a.restante_centavos) ? a.restante_centavos : a.valor_centavos) > 0,
-            );
-            const amount = pending.reduce(
-              (sum, a) =>
-                sum + (Number.isSafeInteger(a.restante_centavos) ? a.restante_centavos : a.valor_centavos),
-              0,
-            );
-            const countLabel = pending.length === 1 ? 'acerto' : 'acertos';
-            const verb = group.sentido === 'a_receber' ? 'Receber' : 'Pagar';
-            const countPrefix = pending.length === 1 ? '1' : `os ${pending.length}`;
-            const action =
-              !query && settlementScope !== 'finalizados' && pending.length
-                ? `<button type="button" class="table-action settlement-group-action" data-settle-all="${esc(pending[0].id)}">${verb} ${countPrefix} ${countLabel} de ${esc(group.pessoa)} · ${cents(amount)}</button>`
-                : '';
-            return `<section class="settlement-group"><header class="settlement-group-head"><h3>${esc(group.pessoa)} <span>· ${group.sentido === 'a_receber' ? 'A receber' : 'A pagar'}</span></h3>${action}</header><div class="settlement-group-rows">${group.rows
-              .map((a) => {
-                const closed = settlementClosed(a),
-                  status = closed
-                    ? 'Finalizado'
-                    : a.situacao_calculada === 'parcial'
-                      ? 'Parcial'
-                      : 'Pendente',
-                  history = a.liquidacoes || [],
-                  paidDate = closed
-                    ? history
-                        .filter((l) => !l.anulado && l.data)
-                        .map((l) => l.data)
-                        .sort()
-                        .at(-1)
-                    : null;
-                return `<article class="settlement-row"><div class="settlement-row-title"><strong class="primary-text">${esc(a.descricao)}</strong><span class="tag ${closed ? 'green' : status === 'Parcial' ? 'amber' : ''}">${status}</span></div><div class="settlement-row-meta">${a.data ? `Origem: ${esc(dateLabel(a.data))}` : 'Data original não informada'}${closed ? ` · ${paidDate ? `Quitado em ${esc(dateLabel(paidDate))}` : 'Quitação sem data informada'}` : ` · ${a.data_prevista ? `Previsto para ${esc(dateLabel(a.data_prevista))}` : 'Sem data prevista'}`}</div><dl class="settlement-row-values"><div><dt>Original</dt><dd class="money">${cents(a.valor_original_centavos ?? a.valor_centavos)}</dd></div><div><dt>${a.sentido === 'a_receber' ? 'Recebido' : 'Pago'}</dt><dd class="money">${cents(a.liquidado_centavos ?? (closed ? a.valor_centavos : 0))}</dd></div><div><dt>Restante</dt><dd class="money">${cents(a.restante_centavos ?? (closed ? 0 : a.valor_centavos))}</dd></div></dl><div class="settlement-row-actions">${!closed ? `<button type="button" class="table-action" data-settle="${esc(a.id)}">${a.sentido === 'a_receber' ? 'Registrar recebimento' : 'Registrar pagamento'}</button>` : ''}<button type="button" class="table-action" data-edit="${esc(a.id)}">Editar</button></div>${history.length ? `<details class="provenance"><summary>Histórico de pagamentos (${history.length})</summary>${history.map((l) => `<div class="settlement-movement"><span>${a.sentido === 'a_receber' ? 'Recebido' : 'Pago'} · ${esc(dateLabel(l.data))}</span><b class="money">${cents(l.valor_centavos)}</b><span class="tag ${l.anulado ? 'amber' : 'green'}">${l.anulado ? 'Cancelado' : 'Registrado'}</span>${!l.anulado ? `<button class="table-action" data-edit="${esc(l.id)}">Corrigir</button>` : ''}</div>`).join('')}</details>` : ''}</article>`;
-              })
-              .join('')}</div></section>`;
-          })
-          .join('');
+        const groups = [...grouped.values()];
+        $('#settlement-body').innerHTML = `<table class="settlement-table" aria-label="Acertos por pessoa">
+          <thead><tr><th>Descrição</th><th>Situação</th><th class="numeric">Original</th>
+          <th class="numeric" title="Pago ou recebido">Liquidado</th><th class="numeric">Restante</th><th class="numeric">Ações</th></tr></thead>
+          ${groups
+            .map((group, index) => {
+              const incoming = group.sentido === 'a_receber';
+              const person = esc(group.pessoa);
+              const closed = group.rows.every(settlementClosed);
+              const direction = closed
+                ? incoming
+                  ? 'Recebido'
+                  : 'Pago'
+                : incoming
+                  ? 'A receber'
+                  : 'A pagar';
+              const pending = list.filter(
+                (a) =>
+                  personKey(a) === personKey(group.rows[0]) &&
+                  a.sentido === group.sentido &&
+                  remaining(a) > 0,
+              );
+              const amount = pending.reduce((sum, a) => sum + remaining(a), 0);
+              group.pending = pending;
+              const message =
+                pending.length && !closed
+                  ? `<button type="button" class="table-action" data-message="${index}" aria-label="Mensagem para ${person} · ${direction}" title="Preparar mensagem para ${person}">${icon('M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H9l-6 4V5a1 1 0 0 1 1-1ZM7 9h10M7 13h6')}<span>Mensagem</span></button>`
+                  : '';
+              const verb = incoming ? 'Receber' : 'Pagar';
+              const count = pending.length === 1 ? '1 acerto' : `os ${pending.length} acertos`;
+              const action =
+                !query && !closed && amount > 0
+                  ? `<button type="button" class="table-action" data-settle-all="${esc(pending[0].id)}" aria-label="${verb} ${count} de ${person} · ${cents(amount)}">${pending.length === 1 ? 'Quitar' : `${verb}<span> todos</span> (${pending.length})`}</button>`
+                  : '';
+              return `<tbody>
+              <tr class="settlement-group">
+                <th scope="rowgroup" colspan="4"><div class="settlement-group-head">
+                  <span class="settlement-initial" aria-hidden="true">${esc([...group.pessoa.trim()][0]?.toLocaleUpperCase('pt-BR'))}</span>
+                  <strong>${person}</strong>
+                  <span class="${incoming ? 'incoming' : 'outgoing'}">${arrow}${direction}</span>
+                  ${message}
+                </div></th>
+                <td class="numeric money">${action ? `<b>${cents(amount)}</b>` : ''}</td>
+                <td class="numeric">${action}</td>
+              </tr>
+              ${group.rows.map(renderRow).join('')}
+            </tbody>`;
+            })
+            .join('')}</table>`;
+        document
+          .querySelectorAll('[data-message]')
+          .forEach((button) =>
+            button.addEventListener('click', () => openMessage(groups[button.dataset.message].pending)),
+          );
+        document.querySelectorAll('.settlement-history').forEach((button) =>
+          button.addEventListener('click', () => {
+            const row = document.getElementById(button.getAttribute('aria-controls'));
+            row.hidden = !row.hidden;
+            button.setAttribute('aria-expanded', String(!row.hidden));
+          }),
+        );
       } else {
         $('#settlement-body').innerHTML =
           `<p class="empty">${settlementScope === 'pendentes' && !query ? 'Nenhum acerto pendente. Consulte os finalizados no histórico.' : 'Nenhum acerto encontrado.'}</p>`;

@@ -85,6 +85,22 @@
   <dialog id="categories-dialog" class="dialog"><div class="dialog-head"><div><h2>Categorias</h2></div><button class="icon-button" type="button" data-close="categories-dialog" aria-label="Fechar">×</button></div><div id="categories-content"></div><form id="category-form" class="category-create"><label class="field"><span>Nova categoria ou subcategoria</span><input name="nome" required placeholder="Nome"></label><label class="field"><span>Categoria principal</span><select name="pai_id"></select></label><button class="button primary" type="submit">Criar</button><button id="category-cancel-edit" class="button quiet" type="button" hidden>Cancelar edição</button></form></dialog>
   <dialog id="classify-dialog" class="dialog"><form id="classify-form"><div class="dialog-head"><div><h2>Alterar categoria</h2></div><button class="icon-button" type="button" data-close="classify-dialog" aria-label="Fechar">×</button></div><p class="muted" id="classify-count"></p><div class="form-fields"><label class="field"><span>Categoria</span><select name="categoria_id"></select></label><label class="field"><span>Aplicar a</span><select name="escopo"><option value="origem">Origem e cobranças sem categoria própria</option><option value="item">Somente este item</option></select></label></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="classify-dialog">Cancelar</button><button class="button primary" type="submit">Revisar classificação</button></div></form></dialog>
   <dialog id="register-dialog" class="dialog"><form id="register-form"><div class="dialog-head"><div><h2>Registrar cobrança</h2></div><button class="icon-button" type="button" data-close="register-dialog" aria-label="Fechar">×</button></div><p class="muted" id="register-description"></p><div id="register-fields" class="form-fields"></div><div class="dialog-actions"><button class="button quiet" type="button" data-close="register-dialog">Cancelar</button><button class="button primary" type="submit">Revisar cobrança</button></div></form></dialog>
+  <dialog id="settlement-message" class="dialog" aria-labelledby="message-title">
+    <div class="dialog-head">
+      <div><div class="eyebrow" id="message-direction"></div><h2 id="message-title"></h2></div>
+      <button class="icon-button" type="button" data-close="settlement-message" aria-label="Fechar">×</button>
+    </div>
+    <details id="message-choices">
+      <summary id="message-count"></summary>
+      <div id="message-items"></div>
+    </details>
+    <textarea id="message-text" readonly aria-label="Texto da mensagem"></textarea>
+    <div class="dialog-actions">
+      <span id="message-status" role="status"></span>
+      <button class="button" type="button" data-close="settlement-message">Fechar</button>
+      <button class="button primary" type="button" id="message-copy">Copiar texto</button>
+    </div>
+  </dialog>
   <dialog id="person-dialog" class="dialog" aria-labelledby="person-dialog-title">
     <form id="person-form">
       <div class="dialog-head">

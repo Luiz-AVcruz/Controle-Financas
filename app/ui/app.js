@@ -464,7 +464,6 @@
     getState: () => state,
     content,
     $,
-    cardTitle,
     esc,
     cents,
     dateLabel,
