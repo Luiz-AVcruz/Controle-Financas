@@ -26,6 +26,10 @@ els['#lesson-extra'].onclick();answers={professor:'r',motivo:'Reposição em dia
 session.onclick();assert.equal(dialog.open,true);answers={motivo:'Aula confirmada',data:'2026-11-18',estado:'realizada'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'registrar_aula');assert.equal(result.estado,'realizada');assert.equal(result.data_original,'2026-11-18');assert.equal(result.versao_sessao,0);assert.equal(dialog.open,false);
 session.onclick();answers={motivo:'Não houve aula',data:'2026-11-25',estado:'nao_aconteceu'};await form.onsubmit({preventDefault(){}});assert.equal(result.data_original,'2026-11-18');assert.equal(result.data,'2026-11-25');assert.equal(result.estado,'nao_aconteceu');
 pay.onclick();answers={motivo:'Compra de pacote',data:'2026-11-18',valor:'560,00',quantidade:'10',meio:'direto'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'pagar_aulas');assert.equal(result.valor_centavos,56000);assert.equal(result.quantidade,10);
+const proximo=state.aulas.professores[0].proximo_pagamento;
+state.aulas.professores[0].proximo_pagamento=null;pay.onclick();
+assert.match(fields.innerHTML,/<input[^>]*name="valor"[^>]*value=""/,'sem preço cadastrado, o valor fica em branco');
+state.aulas.professores[0].proximo_pagamento=proximo;
 agenda.onclick();answers={motivo:'Mudança dos dias',inicio:'2026-11-16',dias:['2'],pausas:'2026-12-28 até 2026-12-31'};await form.onsubmit({preventDefault(){}});assert.equal(result.operacao,'configurar_aulas');assert.equal(result.dias_semana[0],2);assert.equal(result.pausas[0].fim,'2026-12-31');
 state.servicos={...state.aulas,servicos:[{id:'f',descricao:'Consultoria',unidade:'sessao',tarifa_centavos:18000}],sessoes_servicos:[
  {id:'consultoria',servico:'f',data:'2026-11-17',estado:'nao_aconteceu',descricao:'Consultoria'}
