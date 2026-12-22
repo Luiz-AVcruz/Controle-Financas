@@ -161,7 +161,7 @@ class RendaTest(unittest.TestCase):
         self.salvar(operacao='criar_posicao', descricao='Saldo bancário sintético', data=hoje,
                     ativos=[{'nome': 'Conta', 'valor_centavos': 12000}])
         compromisso = self.salvar(operacao='criar_compromisso', descricao='Previsão de curso',
-                    inicio=(self.hoje + timedelta(days=2)).isoformat(), periodicidade_meses=1, valor_centavos=2000,
+                    inicio=hoje, periodicidade_meses=1, valor_centavos=2000,
                     pessoal_centavos=2000, categoria_id=subcategoria)['lote']
         self.assertTrue(any(x['tipo'] == 'compromisso' for x in compromisso['registros']))
         self.salvar(operacao='criar_aporte', descricao='Aporte sintético', data=hoje,

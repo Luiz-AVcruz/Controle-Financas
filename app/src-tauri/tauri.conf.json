@@ -29,6 +29,7 @@
       "../../ofx.py": "python/ofx.py",
       "../../cadastros.py": "python/cadastros.py",
       "../../analise.py": "python/analise.py",
+      "../../planejamento.py": "python/planejamento.py",
       "../../nucleo.py": "python/nucleo.py",
       "../../apresentacao.py": "python/apresentacao.py",
       "../../aulas.py": "python/aulas.py",

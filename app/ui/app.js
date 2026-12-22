@@ -4,7 +4,7 @@
   const $ = (q, root=document) => root.querySelector(q);
   const content=$('#content'), notice=$('#notice'), monthInput=$('#month');
   let state=null, currentView='overview', pendingToken=null, pendingText='', editRecord=null, financialFormKind=null;
-  const titles={overview:'Visão geral',income:'Renda e destinação',commitments:'Compromissos',lessons:'Serviços',settlements:'Acertos',entries:'Lançamentos',data:'Dados'};
+  const titles={overview:'Visão geral',income:'Renda e destinação',commitments:'Compromissos',planning:'Planejamento',lessons:'Serviços',settlements:'Acertos',entries:'Lançamentos',data:'Dados'};
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const cents=n=>Number.isSafeInteger(n)?new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(n/100):'<span class="unknown">não informado</span>';
   const inputMoney=n=>{if(!Number.isSafeInteger(n))return '';const b=BigInt(n),abs=b<0n?-b:b;return `${b<0n?'-':''}${abs/100n},${String(abs%100n).padStart(2,'0')}`};
@@ -79,7 +79,7 @@
   function renderFinancialPeriod(){
     const period=$('#finance-period');
     const other=$('#finance-other-month');
-    period.hidden=['lessons','settlements','data'].includes(currentView);
+    period.hidden=['lessons','settlements','data','planning'].includes(currentView);
     if(period.hidden){other.open=false;return}
     let shortcutSelected=false;
     for(const button of period.querySelectorAll('[data-month-offset]')){
@@ -97,6 +97,8 @@
     renderFinancialPeriod();
     $('#page-title').textContent=titles[currentView];
     $('#new-entry').textContent=currentView==='income'?'Nova renda':'Novo registro';
+    $('#new-entry').hidden=currentView==='planning';
+    $('#manage-categories').hidden=currentView==='planning';
     const period=$('#page-period');
     period.hidden=$('#finance-period').hidden||!monthInput.value;
     period.textContent=period.hidden?'':monthLabel(monthInput.value);
@@ -106,7 +108,9 @@
       if(active)button.setAttribute('aria-current','page');
       else button.removeAttribute('aria-current');
     });
-    ({overview:renderOverview,income:renderIncome,commitments:renderCommitments,lessons:renderLessons,settlements:renderSettlements,entries:renderEntries,data:renderDados}[currentView])();
+    if(currentView==='planning')window.FinancasPlanejamento.render({invoke,content,esc,cents,inputMoney,parseMoney,dateLabel,localToday,setNotice,state});
+    else window.FinancasPlanejamento?.deactivate();
+    ({overview:renderOverview,income:renderIncome,commitments:renderCommitments,lessons:renderLessons,settlements:renderSettlements,entries:renderEntries,data:renderDados}[currentView])?.();
   }
   function showLessons(){currentView='lessons';render()}
   function renderLessons(){
@@ -481,6 +485,20 @@
         </details>`).join(''):'<p class="muted">Nenhuma fotografia de saldos registrada.</p>'}
       </div>`;
   }
+  function overviewMonthlyChart(months, totals){
+    const points=months.map((month,i)=>{
+      const filtered=totals[i];
+      const amount=filtered.items.length&&Number.isSafeInteger(filtered.total_centavos)?filtered.total_centavos:null;
+      const description=amount!==null?cents(amount):hasKnownAmounts(month)?'Nada visível com os filtros':'Sem registros conhecidos';
+      const label=monthLabel(month.mes);
+      return {mes:month.mes,rotulo:label.slice(0,3).toLocaleLowerCase('pt-BR'),descricao:`${label}: ${description}`,valores:[amount],marca:amount===null?'—':''};
+    });
+    const selected=points.find(p=>p.mes===monthInput.value);
+    return `${window.FinancasGraficoMensal.render(points,{selecionado:monthInput.value,esc,controles:'month-statement'})}
+      <p class="horizon-chart-summary">${selected?`<strong>${esc(selected.descricao)}</strong>`:''}
+        ${points.some(p=>p.marca)?'<span>— Sem valor no recorte</span>':''}</p>`;
+  }
+
   function renderOverview(){
     const source=selectedAnalysis(), months=analyses(), a=overviewAnalysis(source), monthTotals=months.map(overviewAnalysis);
     const settlement=state.acertos?.registros||[];
@@ -500,7 +518,7 @@
     const showOtherAdjustments=monthTotals.some(m=>m.tem_outros_ajustes);
     const hasForecast=a.items.some(item=>item.situacao==='previsto');
     content.innerHTML=`${overviewFilterMarkup()}<div class="month-spread">
-      <section class="month-statement" aria-labelledby="month-statement-title">
+      <section id="month-statement" class="month-statement" aria-labelledby="month-statement-title">
         <h2 id="month-statement-title">Resumo do mês</h2>
         ${hasLaunched?`<dl class="statement-net"><dt>Lançado líquido</dt><dd>${cents(a.realizado_centavos)}</dd></dl>`:
           hasForecast?'<p class="statement-status">Há previsões, mas ainda não há cobranças pessoais conhecidas.</p>':
@@ -529,13 +547,15 @@
         ${chartRows.length?categoryBreakdown(chartRows):'<div class="empty category-empty">Sem gastos conhecidos para esta seleção.</div>'}
       </section></div>
       <section class='horizon-section' aria-label='Gastos por mês'>
-        <div class='section-head horizon-heading'><div><h2>Gastos por mês</h2><p>${months.length?`${esc(monthLabel(months[0].mes))} a ${esc(monthLabel(months.at(-1).mes))}`:''}</p></div>${months.length?`<div class='horizon-controls' aria-label='Navegar entre períodos'><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months[0].mes)-1))}' aria-label='Ver 12 meses anteriores'>‹ Anteriores</button><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months.at(-1).mes)+1))}' aria-label='Ver 12 meses seguintes'>Seguintes ›</button></div>`:''}</div>
+        <div class='section-head horizon-heading'><div><h2>Gastos por mês</h2><p>${months.length?`Total pessoal conhecido · ${esc(monthLabel(months[0].mes))} a ${esc(monthLabel(months.at(-1).mes))}`:''}</p></div>${months.length?`<div class='horizon-controls' aria-label='Navegar entre períodos'><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months[0].mes)-1))}' aria-label='Ver 12 meses anteriores'>‹ Anteriores</button><button type='button' class='button' data-month='${esc(monthFromNumber(monthNumber(months.at(-1).mes)+1))}' aria-label='Ver 12 meses seguintes'>Seguintes ›</button></div>`:''}</div>
+        ${months.length?overviewMonthlyChart(months,monthTotals):''}
         ${months.length?`<div class='panel table-wrap horizon' tabindex='0' role='region' aria-label='Tabela de gastos por mês'><table aria-label='Valores conhecidos por mês'><thead><tr><th scope='col'>Mês</th><th scope='col' class='numeric'>Gastos cobrados</th><th scope='col' class='numeric'>Estornos</th>${showOtherAdjustments?"<th scope='col' class='numeric'>Outros ajustes</th>":''}<th scope='col' class='numeric'>Lançado líquido</th><th scope='col' class='numeric'>A lançar</th><th scope='col' class='numeric'>Total conhecido</th></tr></thead><tbody>${monthTotals.map((filtered,i)=>{const m=months[i],active=m.mes===monthInput.value,known=hasKnownAmounts(m),launched=filtered.items.some(x=>x.situacao==='lancado');return `<tr class='${active?'selected':''}'><th scope='row'><button type='button' class='horizon-month ${active?'selected':''}' data-month='${esc(m.mes)}' aria-pressed='${active}'>${esc(monthLabel(m.mes))}</button></th>${filtered.items.length?`<td class='numeric'>${launched?cents(filtered.gastos):'—'}</td><td class='numeric'>${filtered.estornos?cents(filtered.estornos):'—'}</td>${showOtherAdjustments?`<td class='numeric'>${filtered.tem_outros_ajustes?cents(filtered.outros_ajustes):'—'}</td>`:''}<td class='numeric'>${launched?cents(filtered.realizado_centavos):'—'}</td><td class='numeric'>${filtered.items.some(x=>x.situacao==='previsto')?cents(filtered.previsto_centavos):'—'}</td><td class='numeric horizon-total'>${cents(filtered.total_centavos)}</td>`:known?`<td colspan='${showOtherAdjustments?6:5}' class='numeric muted'>Nada visível com os filtros</td>`:`<td colspan='${showOtherAdjustments?6:5}' class='numeric muted'>Sem registros conhecidos</td>`}</tr>`}).join('')}</tbody></table></div>`:'<div class="panel empty">Análise ainda não disponível.</div>'}
         <p class='horizon-note muted'>A lançar inclui previsões e aulas. Ausência de registros conhecidos ou filtros sem resultado não confirma ausência de gastos.</p>
       </section>
       <details class='panel agenda-details'><summary>Agenda de referências (${(state.agenda||[]).length})</summary><p class='muted'>Datas de serviço e previsões para consulta; esta lista não é uma soma adicional de gastos.</p>${(state.agenda||[]).length?`<ul>${state.agenda.map(x=>`<li><b>${esc(x.descricao)}</b> · ${esc(x.data?dateLabel(x.data):monthLabel(x.mes))} · ${x.referencia==='financeira'?'Referência financeira':'Referência de serviço'}${Number.isSafeInteger(x.valor_centavos)?` · integral ${cents(x.valor_centavos)}`:''}${Number.isSafeInteger(x.pessoal_centavos)?` · pessoal ${cents(x.pessoal_centavos)}`:''} · ${esc(x.precisao||'precisão não informada')}</li>`).join('')}</ul>`:'<p class="muted">Nenhuma referência registrada.</p>'}</details>
       <div class='split'><section>${cardTitle('Conferências e planejamento','Informações para revisar e premissas das previsões.')}<div class='panel panel-pad'>${avisosRecolhidos([...(state.pendencias||[]).filter(p=>p.classe!=='planejamento').map(p=>p.descricao||p.texto||'Pendência registrada'),...(selected.pessoal_indefinido||[]).map(p=>`${p.descricao||'Lançamento'}: parte pessoal a conferir`)],'A conciliar')}${avisosRecolhidos((state.pendencias||[]).filter(p=>p.classe==='planejamento').map(p=>p.descricao||p.texto||'Premissa registrada'),'Premissas de planejamento')}${!(state.pendencias||[]).length&&!(selected.pessoal_indefinido||[]).length?'<div class="empty">Nenhuma conferência ou premissa registrada.</div>':''}</div></section><section>${renderPositions()}</section></div>`;
 
+    window.FinancasGraficoMensal.apply(content);
     const details=$('.overview-filter-details',content);
     details.addEventListener('toggle',()=>{if(details.isConnected)overviewFiltersOpen=details.open});
     details.addEventListener('keydown',event=>{
@@ -594,7 +614,12 @@
       updateOverviewFilters('.overview-filter-details > summary');
     });
     content.querySelectorAll('[data-measure]').forEach(b=>b.addEventListener('click',()=>{categoryMeasure=b.dataset.measure;renderOverview();content.querySelector(`[data-measure='${categoryMeasure}']`)?.focus()}));content.querySelectorAll('[data-level]').forEach(b=>b.addEventListener('click',()=>{categoryLevel=b.dataset.level;renderOverview();content.querySelector(`[data-level='${categoryLevel}']`)?.focus()}));
-    content.querySelectorAll('[data-month]').forEach(b=>b.addEventListener('click',async()=>{const mes=b.dataset.month;if(mes===monthInput.value&&content.getAttribute('aria-busy')!=='true')return;if(await load(mes)&&currentView==='overview')content.querySelector(`.horizon-month[data-month='${mes}']`)?.focus({preventScroll:true})}));
+    content.querySelectorAll('[data-month]').forEach(button=>button.addEventListener('click',async()=>{
+      const mes=button.dataset.month;
+      if(mes===monthInput.value&&content.getAttribute('aria-busy')!=='true')return;
+      const selector=button.classList.contains('monthly-chart-month')?'.monthly-chart-month':'.horizon-month';
+      if(await load(mes)&&currentView==='overview')content.querySelector(`${selector}[data-month='${mes}']`)?.focus({preventScroll:true});
+    }));
     $('#new-position').addEventListener('click',()=>openNewEntry('posicao'));
     content.querySelectorAll('[data-category]').forEach(b=>b.addEventListener('click',()=>abrirCategoria(b.dataset.category)));wireEdits();
   }
@@ -825,6 +850,7 @@
         render();
         setNotice('Backup verificado. A cópia está disponível em Outras bases neste computador.','success');
       }else{
+        window.FinancasPlanejamento?.reset();
         state=null;pendingToken=null;serviceMonth=null;monthInput.value='';
         Object.assign(filters,{natureza:'',categoria:'',situacao:'',busca:'',visaoGrupos:null,visaoCategorias:null,visaoCategoriaExata:false});
         currentView='overview';
@@ -873,6 +899,8 @@
       return `<section class="import-row" data-ofx-row="${i}" aria-labelledby="ofx-item-${i}">
         <h3 id="ofx-item-${i}">${esc(linha.descricao)}</h3><p class="muted">${esc(dateLabel(linha.data))} · ${cents(valor)}</p>
         ${linha.conflito?'<p class="muted">O valor difere do já registrado. Confira o lançamento antes de conciliar.</p>':''}
+        ${linha.revisar_fitid?`<p class="muted">Já existe outra linha com o mesmo identificador neste cartão. Confira se é uma correção ou uma cobrança diferente antes de classificar.</p>
+          ${linha.registros_fitid_suspeitos?.length?`<ul class="muted">${linha.registros_fitid_suspeitos.map(r=>`<li>${esc(r.descricao)} · ${esc(dateLabel(r.data))} · ${cents(r.valor_centavos)}</li>`).join('')}</ul>`:''}`:''}
         <div class="form-fields">
           <label class="field"><span>Classificação</span><select data-ofx="acao" required>
             ${ofxOption('','Escolha')}${acoes.map(a=>ofxOption(a,acoesOfx[a],a===atual)).join('')}

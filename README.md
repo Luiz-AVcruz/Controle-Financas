@@ -16,6 +16,14 @@ Na primeira abertura, escolha **Criar base**. Ela começa vazia no diretório de
 2. Use **Compromissos** para acompanhar parcelas e cobranças previstas. Quando uma previsão for realizada, registre a cobrança a partir dela em **Lançamentos** ou vincule a linha na importação.
 3. Em **Acertos**, consulte o original, o pago ou recebido, o restante e o histórico. Use **Serviços** para acompanhar sessões, presenças e créditos de aulas.
 
+## Planejamento
+
+Em **Planejamento**, compare os próximos 12 meses com um cenário. Você pode mudar o preço ou retirar uma previsão, para uma cobrança ou para o restante da série. Também dá para incluir uma despesa pontual, um extra na fatura, uma assinatura ou uma compra parcelada. Os lançamentos já registrados entram nos dois lados da comparação.
+
+O valor integral mostra quanto seria cobrado e o custo pessoal mostra quanto cabe a você. A coluna de cartão soma as cobranças identificadas como cartão, incluindo extras no mês do vencimento. Os comparativos indicam quando falta confirmar algum valor.
+
+Salve cenários com nome para voltar a eles depois. Cada base guarda os próprios cenários, incluídos nos backups. Ao reabrir um cenário, o app refaz a comparação com as previsões atuais.
+
 ## Renda e destinação
 
 Em **Renda e destinação**, selecione o mês e registre o valor líquido recebido de cada fonte. No **Plano mensal**, reserve valores para investimentos, lazer, cursos ou outras prioridades. Você pode planejar meses futuros. Vincule uma prioridade a uma categoria para acompanhar os gastos pessoais já lançados e as previsões conhecidas daquela categoria. Uma categoria principal inclui suas subcategorias.

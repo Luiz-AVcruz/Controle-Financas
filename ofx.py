@@ -92,7 +92,28 @@ def _revisar_fatura(b, doc, vencimento):
                                   valor_integral_centavos=x['valor_centavos'],pessoal_centavos=x['pessoal_centavos']))
 
     movimentos=[(rid,r) for rid,r in rs.items() if r['tipo'] in ('cobranca','ajuste') and not r['dados'].get('anulado') and r['dados']['meio']=='cartao' and r['dados']['moeda']=='BRL']
-    conhecidos={}
+    fitids_pedidos={linha['fitid'] for linha in doc['transacoes']}
+    conhecidos={}; fitids_conhecidos={}; documentos_fontes={}
+    def documento_fonte(fonte_id):
+        if fonte_id in documentos_fontes:
+            return documentos_fontes[fonte_id]
+        fonte=rs.get(fonte_id)
+        if not fonte or fonte['tipo']!='fonte' or fonte['dados'].get('natureza')!='documento':
+            documentos_fontes[fonte_id]=None
+            return None
+        dados=fonte['dados']; sha=dados.get('sha256'); armazenado=dados.get('armazenado')
+        if not isinstance(sha,str) or not re.fullmatch(r'[0-9a-f]{64}',sha) or armazenado!='fontes/'+sha:
+            documentos_fontes[fonte_id]=None
+            return None
+        try:
+            doc=ler_ofx(b.raiz/armazenado)
+            if doc['sha256']!=sha or doc['tipo']!='cartao':
+                doc=None
+        except (OSError, ValueError, KeyError, TypeError):
+            doc=None
+        documentos_fontes[fonte_id]=doc
+        return doc
+
     for rid,r in movimentos:
         if rid.startswith('tx-'):
             conhecidos.setdefault(rid[3:],set()).add(rid)
@@ -100,6 +121,18 @@ def _revisar_fatura(b, doc, vencimento):
             marca=re.search(r'; identidade OFX ([0-9a-f]{28})$',o['localizador'])
             if marca:
                 conhecidos.setdefault(marca[1],set()).add(rid)
+            conta=re.search(r'; conta OFX ([0-9a-f]{64}); FITID OFX ([0-9a-f]{64}); identidade OFX [0-9a-f]{28}$',o['localizador'])
+            if conta:
+                fitids_conhecidos.setdefault((conta[1],conta[2]),set()).add(rid)
+                continue
+            antiga=re.fullmatch(r'STMTTRN #(\d+); FITID (.*); identidade OFX ([0-9a-f]{28})',o['localizador'])
+            if antiga:
+                doc_fonte=documento_fonte(o['fonte']); ordem=int(antiga[1])
+                if doc_fonte and 1<=ordem<=len(doc_fonte['transacoes']):
+                    transacao=doc_fonte['transacoes'][ordem-1]
+                    if transacao['fitid']==antiga[2] and identidade_ofx(doc_fonte,transacao)==antiga[3]:
+                        fitid_hash=hashlib.sha256(transacao['fitid'].encode()).hexdigest()
+                        fitids_conhecidos.setdefault((doc_fonte['conta_hash'],fitid_hash),set()).add(rid)
     linhas=[]
     for linha in doc['transacoes']:
         identidade=identidade_ofx(doc,linha)
@@ -115,6 +148,12 @@ def _revisar_fatura(b, doc, vencimento):
                    'Uma linha já importada tem outro vencimento. Confira a fatura cadastrada.')
         tipo=linha['tipo_ofx'].upper()
         nome=linha['descricao'].casefold()
+        fitid_hash=hashlib.sha256(linha['fitid'].encode()).hexdigest()
+        mesmo_fitid=fitids_conhecidos.get((doc['conta_hash'],fitid_hash),set())
+        revisar_fitid=bool(mesmo_fitid and not existente)
+        registros_fitid_suspeitos=[{'descricao':rs[rid]['dados']['descricao'],'data':rs[rid]['dados']['data'],
+                                    'valor_centavos':rs[rid]['dados']['valor_centavos']}
+                                   for rid in sorted(mesmo_fitid)]
         if valor==0:
             sugestao='pendente'
         elif valor>0:
@@ -130,14 +169,17 @@ def _revisar_fatura(b, doc, vencimento):
         forcar_revisao=bool(existente and rs[existente]['dados']['valor_centavos']!=valor)
         if forcar_revisao:
             sugestao='pendente'
+        elif revisar_fitid:
+            sugestao=''
         candidatos=[{'id':rid,'descricao':r['dados']['descricao'],'tipo':r['tipo']}
                     for rid,r in movimentos if r['dados']['vencimento']==vencimento and r['dados']['data']==linha['data'] and r['dados']['valor_centavos']==valor]
         if candidatos and not existente:
             sugestao=''
-        linhas.append(dict(linha,valor_integral_centavos=valor,existente=existente,identidade=identidade,conflito=forcar_revisao,
+        linhas.append(dict(linha,valor_integral_centavos=valor,existente=existente,identidade=identidade,conflito=forcar_revisao,revisar_fitid=revisar_fitid,
+                           registros_fitid_suspeitos=registros_fitid_suspeitos,
                            pessoal_centavos=rs[existente]['dados'].get('pessoal_centavos') if existente else None,
                            sugestao=sugestao,candidatos=candidatos))
-    return {'arquivo':doc['arquivo'],'sha256':doc['sha256'],'saldo_centavos':-doc['saldo_centavos'],
+    return {'arquivo':doc['arquivo'],'sha256':doc['sha256'],'conta_hash':doc['conta_hash'],'saldo_centavos':-doc['saldo_centavos'],
             'linhas':linhas,'previsoes':previsoes,'revisao':revisao}
 
 
@@ -163,7 +205,8 @@ def preparar_fatura(b, caminho, pedido):
         acao=escolha.get('acao')
         valor=linha['valor_integral_centavos']
         existente=linha['existente']
-        origem={'fonte':fonte,'localizador':f"STMTTRN #{linha['ordem']}; FITID {linha['fitid']}; identidade OFX {linha['identidade']}"}
+        fitid_hash=hashlib.sha256(linha['fitid'].encode()).hexdigest()
+        origem={'fonte':fonte,'localizador':f"STMTTRN #{linha['ordem']}; FITID {linha['fitid']}; conta OFX {leitura['conta_hash']}; FITID OFX {fitid_hash}; identidade OFX {linha['identidade']}"}
         if acao=='pendente':
             pendentes+=1
             continue

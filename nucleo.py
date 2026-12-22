@@ -550,10 +550,17 @@ class Base:
                 for _,_,r,_,arquivo in entradas:
                     if arquivo:
                         x=r['dados']; dest=self.raiz/x['armazenado']
-                        if not dest.exists():
-                            shutil.copyfile(arquivo,dest); copiados.append(dest); os.chmod(dest,0o600)
-                        exigir(hashfile(dest)==x['sha256'],'Documento mudou durante a operação')
-                        sincronizar(dest)
+                        if dest.exists():
+                            exigir(hashfile(dest)==x['sha256'],'Documento mudou durante a operação')
+                            sincronizar(dest)
+                            continue
+                        with tempfile.NamedTemporaryFile(dir=dest.parent) as temporario:
+                            shutil.copyfile(arquivo,temporario.name)
+                            exigir(hashfile(temporario.name)==x['sha256'],'Documento mudou durante a operação')
+                            os.fsync(temporario.fileno())
+                            # Publica o arquivo completo antes de remover o nome temporário.
+                            os.link(temporario.name,dest)
+                            copiados.append(dest)
                 sincronizar_pasta(self.raiz/'fontes')
                 with contextlib.closing(sqlite3.connect(self.db)) as c, c:
                     c.execute('PRAGMA synchronous=FULL'); c.execute('BEGIN IMMEDIATE')
@@ -623,6 +630,9 @@ class Base:
             and r['dados'].get('classe')=='planejamento']
 
     def verificar(self):
+        return self._snapshot_verificado()[0]
+
+    def _snapshot_verificado(self):
         try:
             with contextlib.closing(self.conectar()) as c:
                 exigir(c.execute('PRAGMA integrity_check').fetchone()[0]=='ok','Falha de integridade SQLite')
@@ -637,9 +647,9 @@ class Base:
                 if r['tipo']=='fonte' and r['dados']['natureza']=='documento':
                     x=r['dados']; exigir(hashfile(self.raiz/x['armazenado'])==x['sha256'],'Fonte ausente ou alterada')
             avisos=self._avisos(rs)
-            return {'ok':not avisos,'integridade':True,'registros':len(rs),'avisos':avisos,'premissas':self._premissas(rs), 'cobertura':'Cobertura declarada não comprova que todos os gastos foram fornecidos.'}
+            return {'ok':not avisos,'integridade':True,'registros':len(rs),'avisos':avisos,'premissas':self._premissas(rs), 'cobertura':'Cobertura declarada não comprova que todos os gastos foram fornecidos.'},exported
         except (ValueError,OSError,sqlite3.Error) as e:
-            return {'ok':False,'integridade':False,'avisos':[str(e)]}
+            return {'ok':False,'integridade':False,'avisos':[str(e)]},None
 
     def mes(self,mes):
         with self.trava():
@@ -647,8 +657,10 @@ class Base:
             exigir(proof['integridade'], 'Relatório bloqueado: integridade inválida: '+str(proof['avisos']))
             return self._mes(mes)
 
-    def _mes(self,mes):
-        mesval(mes); rs=self.exportar()['registros']; validar(rs)
+    def _mes(self,mes,*,rs=None,avisos_base=None):
+        mesval(mes)
+        if rs is None:
+            rs=self.exportar()['registros']; validar(rs)
         from analise import compra_mensal, pessoal_parcela
         cobrancas=[]; ajustes=[]; previsoes=[]; recorrentes=[]; indefinidos=[]; parcelas_futuras=[]
         def enriquecer(linha, x):
@@ -739,7 +751,7 @@ class Base:
         bruto_p=sum(x['pessoal_centavos'] for x in cobrancas)
         ajuste_p=sum(x['pessoal_centavos'] for x in ajustes)
         terceros=sum(x['terceiros_centavos'] for x in cobrancas+ajustes)
-        avisos=self._avisos(rs)
+        avisos=self._avisos(rs) if avisos_base is None else list(avisos_base)
         previsoes_avulsas_financeiras=[(id_,r['dados']) for id_,r in rs.items()
             if r['tipo']=='previsao' and not r['dados'].get('anulado')
             and r['dados']['mes']==mes and r['dados']['referencia']=='financeira'
@@ -828,8 +840,9 @@ class Base:
             rs=self.exportar()['registros']
             return consultar_destinacao(rs,analisar_mes(rs,self._mes(mes)))
 
-    def _acertos(self):
-        rs=self.exportar()['registros']; validar(rs)
+    def _acertos(self,*,rs=None):
+        if rs is None:
+            rs=self.exportar()['registros']; validar(rs)
         pessoas={}; registros=[]
         for id_,r in rs.items():
             if r['tipo']!='acerto' or r['dados'].get('anulado'): continue

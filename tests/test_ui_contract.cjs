@@ -112,7 +112,7 @@ const overview={
     {sentido:'a_receber',data_prevista:'2027-01-20',restante_centavos:0},
     {sentido:'a_pagar',data_prevista:'2027-01-16',restante_centavos:350}
   ]},pendencias:[]},
-  monthInput:{value:'2027-01'},content:{innerHTML:'',querySelectorAll:()=>[]},
+  window:{},monthInput:{value:'2027-01'},content:{innerHTML:'',querySelector:()=>null,querySelectorAll:()=>[]},
   $:q=>overviewElements[q]??={listeners:{},addEventListener(event,fn){this.listeners[event]=fn},showModal(){this.open=true},focus(){this.focused=true}},
   localStorage:{getItem:()=>null},
   getMonths:()=>[{mes:'2027-01',tem_cobrancas_integrais_conhecidas:true,gastos_brutos_integral_centavos:1850,recorrentes_referencia_fim_do_mes:[
@@ -123,11 +123,14 @@ const overview={
 };
 vm.createContext(overview);
 const renderOverviewInFixture=code=>vm.runInContext(code,overview);
-renderOverviewInFixture(overviewCode+';renderOverview()');
+renderOverviewInFixture(fs.readFileSync(require('node:path').join(__dirname,'../app/ui/grafico-mensal.js'),'utf8')+overviewCode+';renderOverview()');
 const overviewHTML=()=>overview.content.innerHTML;
 assert.match(overviewHTML(),/Recebimentos previstos no mês<\/dt><dd>250<\/dd>/);
 assert.match(overviewHTML(),/Acertos a receber <small>Todos os meses<\/small><\/dt><dd>1450<\/dd>/);
 assert.equal((overviewHTML().match(/class='horizon-month /g)||[]).length,12);
+assert.equal((overviewHTML().match(/class="monthly-chart-month"/g)||[]).length,12);
+assert.match(overviewHTML(),/aria-pressed="true" aria-label="2027-01: 1234"/);
+assert.match(overviewHTML(),/aria-label="2027-03: Sem registros conhecidos"/);
 assert.match(overviewHTML(),/Sem registros conhecidos/);
 assert.match(overviewHTML(),/data-month='2027-01' aria-pressed='true'/);
 assert.match(overviewHTML(),/data-month='2026-12' aria-label='Ver 12 meses anteriores'/);
@@ -158,6 +161,8 @@ renderOverviewInFixture("categoryMeasure='realizado_centavos';renderOverview()")
 assert.match(overviewHTML(),/<meter class="category-share" max="1000" value="1000"/);
 assert.match(overviewHTML(),/<dt>Estornos<\/dt><dd class="amount-credit">-3000<\/dd>/);
 assert.match(overviewHTML(),/<dt>Lançado líquido<\/dt><dd>-2000<\/dd>/);
+assert.match(overviewHTML(),/aria-label="2027-01: -1766"/);
+assert.match(overviewHTML(),/monthly-chart-series negative"><i [^>]*data-chart-level=/);
 overview.monthInput.value='2027-02';
 renderOverviewInFixture('renderOverview()');
 assert.match(overviewHTML(),/Recebimentos previstos no mês<\/dt><dd>700<\/dd>/);
@@ -173,7 +178,8 @@ assert.match(overviewHTML(),/100\s?%/);
 renderOverviewInFixture("hiddenOverviewCategories.add('cat');renderOverview()");
 assert.match(overviewHTML(),/Total integral das cobranças <small>Mês inteiro<\/small><\/dt><dd>1850<\/dd>/);
 assert.match(overviewHTML(),/Recebimentos previstos no mês<\/dt><dd>250<\/dd>/);
-assert.match(overviewHTML(),/Nada visível com os filtros/);
+assert.match(overviewHTML(),/aria-label="2027-01: Nada visível com os filtros"/);
+assert.doesNotMatch(overviewHTML(),/data-chart-level=/);
 assert.doesNotMatch(overviewHTML(),/class="category-breakdown"/);
 assert.match(overviewHTML(),/1 tipo oculto · 1 categoria oculta/);
 assert.match(overviewHTML(),/Assinaturas: base mensal.*<small>Total parcial<\/small>/);

@@ -554,6 +554,24 @@ class FinanceiroTest(unittest.TestCase):
                 self.b.aplicar(self.lote('must-not-apply', self.declaracao(), self.cobranca('c1')))
         self.assertEqual(before, self.b.exportar())
 
+    def test_copia_interrompida_de_fonte_permite_repetir_lote(self):
+        origem = Path(self.tmp.name) / 'origem.txt'
+        origem.write_text('Documento sintético')
+        fonte = self.item('fonte-teste','fonte',{'natureza':'documento','data':'2026-11-01','arquivo':origem.name})
+        lote = self.lote('copia-interrompida',fonte)
+        antes = self.b.exportar()
+
+        def falha(arquivo, destino):
+            Path(destino).write_bytes(b'parcial')
+            raise OSError('falha de escrita simulada')
+
+        with patch('nucleo.shutil.copyfile', side_effect=falha), self.assertRaises(OSError):
+            self.b.aplicar(lote,origem.parent)
+        self.assertEqual(self.b.exportar(),antes)
+        self.assertEqual(list((self.b.raiz/'fontes').iterdir()),[])
+        self.assertTrue(self.b.aplicar(lote,origem.parent)['aplicado'])
+        self.assertTrue(self.b.verificar()['integridade'])
+
     def test_backup_restaura_hash_auditoria_e_totais(self):
         self.b.aplicar(self.lote('data', self.declaracao(), self.cobranca('c1', 2345)))
         original = self.b.mes('2026-11')['total_conhecido_centavos']

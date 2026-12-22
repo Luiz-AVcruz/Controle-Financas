@@ -1,0 +1,232 @@
+"""Planejamento hipotético sem alterar os registros financeiros."""
+import copy
+import datetime as dt
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from app_bridge import planejamento, preparar
+from nucleo import Base, restaurar
+
+
+class PlanejamentoTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.raiz = Path(self.tmp.name) / 'base'
+        self.raiz.mkdir()
+        self.b = Base(self.raiz, Path(self.tmp.name) / 'backups')
+        self.b.iniciar()
+        self.proximo_mes = self.somar_mes(dt.date.today().replace(day=1), 1)
+
+    @staticmethod
+    def somar_mes(data, quantidade):
+        n = data.year * 12 + data.month - 1 + quantidade
+        return data.replace(year=n // 12, month=n % 12 + 1)
+
+    def data(self, deslocamento=0):
+        return (dt.date.today() + dt.timedelta(days=deslocamento)).isoformat()
+
+    @staticmethod
+    def mes(data):
+        return data.isoformat()[:7]
+
+    def salvar_registro(self, pedido):
+        lote = preparar(self.b, pedido)['lote']
+        self.b.aplicar(lote)
+        return next(r['id'] for r in lote['registros']
+                    if r['tipo'] in ('compromisso', 'compra'))
+
+    def compromisso(self, descricao='Serviço sintético', valor=10001, pessoal=6001):
+        inicio = self.proximo_mes.isoformat()
+        pedido = dict(operacao='criar_compromisso', descricao=descricao, inicio=inicio,
+                      periodicidade_meses=1, valor_centavos=valor,
+                      pessoal_centavos=pessoal)
+        return self.salvar_registro(pedido)
+
+    def hash_financeiro(self):
+        # A exportação contém registros financeiros, lotes e auditoria, nunca opções de cenário.
+        payload = json.dumps(self.b.exportar(), ensure_ascii=False, sort_keys=True,
+                             separators=(',', ':')).encode()
+        return hashlib.sha256(payload).hexdigest()
+
+    def simular(self, cenario):
+        return planejamento(self.b, {'acao': 'simular', 'cenario': cenario})
+
+    def test_lista_vazia_duas_opcoes_persistem_backup_restauro_e_exclusao(self):
+        self.assertEqual(planejamento(self.b, {'acao': 'listar'}), {'cenarios': []})
+        primeiro = planejamento(self.b, {'acao': 'salvar', 'cenario': {
+            'nome': 'Ajuste de custo', 'inicio': self.mes(self.proximo_mes),
+            'alteracoes': [], 'adicoes': []}})['cenario']
+        segundo = planejamento(self.b, {'acao': 'salvar', 'cenario': {
+            'nome': 'Curso novo', 'inicio': self.mes(self.proximo_mes),
+            'alteracoes': [], 'adicoes': []}})['cenario']
+        self.assertNotEqual(primeiro['id'], segundo['id'])
+        self.assertEqual({c['id'] for c in planejamento(self.b, {'acao': 'listar'})['cenarios']},
+                         {primeiro['id'], segundo['id']})
+
+        backup = self.b.backup()['arquivo']
+        recuperada = Path(self.tmp.name) / 'recuperada'
+        restaurar(backup, recuperada)
+        clone = Base(recuperada, Path(self.tmp.name) / 'backups-recuperados')
+        self.assertEqual({c['id'] for c in planejamento(clone, {'acao': 'listar'})['cenarios']},
+                         {primeiro['id'], segundo['id']})
+        self.assertEqual(planejamento(self.b, {'acao': 'excluir', 'id': primeiro['id']}), {})
+        self.assertEqual([c['id'] for c in planejamento(self.b, {'acao': 'listar'})['cenarios']],
+                         [segundo['id']])
+
+    def test_cenario_vazio_e_alteracoes_nao_reescrevem_fatos_futuros(self):
+        compromisso = self.compromisso()
+        mes = self.mes(self.proximo_mes)
+        # Uma cobrança já lançada numa ocorrência futura é fato protegido.
+        lote = preparar(self.b, dict(operacao='registrar_previsao', id=compromisso,
+            versao=1, data=self.data(), vencimento=self.proximo_mes.isoformat(),
+            ocorrencia=self.proximo_mes.isoformat(), meio='cartao', valor_centavos=10001,
+            pessoal_centavos=6001))['lote']
+        self.b.aplicar(lote)
+        cobranca = next(r['id'] for r in lote['registros'] if r['tipo'] == 'cobranca')
+        vazio = {'nome': 'Sem mudanças', 'inicio': mes, 'alteracoes': [], 'adicoes': []}
+        resultado = self.simular(vazio)
+        self.assertEqual(set(resultado), {'meses', 'acumulado', 'sem_efeito'})
+        self.assertEqual(len(resultado['meses']), 12)
+        self.assertEqual(resultado['meses'][0]['atual'],
+                         {'integral': 10001, 'pessoal': 6001, 'cartao_integral': 10001, 'parcial': False})
+        self.assertTrue({'integral', 'pessoal', 'parcial'} <= set(resultado['meses'][0]['atual']))
+        self.assertEqual(resultado['meses'][0]['diferenca'],
+                         {'integral': 0, 'pessoal': 0, 'parcial': 0,
+                          'cartao_integral': 0})
+
+        fato = next(i for i in resultado['meses'][0]['itens']
+                    if i['origem'] == cobranca and i['atual'] is not None)
+        item = next(i for i in resultado['meses'][1]['itens']
+                    if i['origem'] == compromisso and i['previsto'])
+        proximo_item = next(i for i in resultado['meses'][2]['itens']
+                            if i['origem'] == compromisso and i['previsto'])
+        cenario = copy.deepcopy(vazio)
+        cenario['alteracoes'] = [
+            {'chave': item['chave'], 'origem': item['origem'], 'mes': item['data'][:7],
+             'data': item['data'], 'escopo': 'serie', 'acao': 'alterar',
+             'integral': 14003, 'pessoal': 9001},
+            {'chave': proximo_item['chave'], 'origem': proximo_item['origem'],
+             'mes': resultado['meses'][2]['mes'], 'data': proximo_item['data'],
+             'escopo': 'item', 'acao': 'remover'},
+        ]
+        resultado = self.simular(cenario)
+        fato = next(i for i in resultado['meses'][0]['itens'] if i['origem'] == cobranca)
+        self.assertEqual(fato['atual'], {'integral': 10001, 'pessoal': 6001})
+        self.assertEqual(fato['simulado'], fato['atual'])
+        self.assertEqual(fato['meio'], 'cartao')
+        atualizada = next(i for i in resultado['meses'][1]['itens']
+                          if i['chave'] == item['chave'])
+        self.assertEqual(atualizada['simulado'], {'integral': 14003, 'pessoal': 9001})
+        proximo = next(i for i in resultado['meses'][2]['itens']
+                       if i['chave'] == proximo_item['chave'])
+        self.assertIsNone(proximo['simulado'])
+        terceiro = next(i for i in resultado['meses'][3]['itens']
+                        if i['origem'] == item['origem'])
+        self.assertEqual(terceiro['simulado'], {'integral': 14003, 'pessoal': 9001})
+
+        self.b.aplicar(preparar(self.b, dict(operacao='registrar_previsao', id=compromisso,
+            versao=1, data=self.data(), vencimento=item['data'], ocorrencia=item['data'],
+            meio='cartao', valor_centavos=10001, pessoal_centavos=6001))['lote'])
+        novamente = self.simular(cenario)
+        self.assertNotIn(item['chave'], novamente['sem_efeito'])
+        self.assertEqual(novamente['meses'][1]['diferenca']['pessoal'], 0)
+        self.assertEqual(novamente['meses'][3]['diferenca']['pessoal'], 3000)
+
+    def test_regra_de_serie_com_ancora_fora_da_janela_aplicada_nao_e_sem_efeito(self):
+        compromisso = self.compromisso()
+        mes_atual = dt.date.today().replace(day=1)
+        cenario = {'nome': 'Série iniciada antes da janela',
+            'inicio': self.mes(self.proximo_mes), 'alteracoes': [{
+                'chave': f'{compromisso}:ocorrencia:{mes_atual.isoformat()}',
+                'origem': compromisso, 'mes': self.mes(mes_atual),
+                'data': mes_atual.isoformat(), 'escopo': 'serie', 'acao': 'alterar',
+                'integral': 14003, 'pessoal': 9001}], 'adicoes': []}
+
+        resultado = self.simular(cenario)
+        previsto = next(i for i in resultado['meses'][0]['itens']
+                        if i['origem'] == compromisso and i['previsto'])
+        self.assertEqual(previsto['simulado'], {'integral': 14003, 'pessoal': 9001})
+        self.assertEqual(resultado['sem_efeito'], [])
+
+    def test_regra_de_serie_totalmente_sobreposta_por_item_e_sem_efeito(self):
+        inicio = self.proximo_mes.isoformat()
+        lote = preparar(self.b, dict(operacao='criar_compromisso',
+            descricao='Compromisso anual sintético', inicio=inicio,
+            periodicidade_meses=12, valor_centavos=10001, pessoal_centavos=6001))['lote']
+        self.b.aplicar(lote)
+        compromisso = next(r['id'] for r in lote['registros']
+                           if r['tipo'] == 'compromisso')
+        vazio = {'nome': 'Sem mudanças', 'inicio': self.mes(self.proximo_mes),
+                 'alteracoes': [], 'adicoes': []}
+        previsto = next(i for i in self.simular(vazio)['meses'][0]['itens']
+                        if i['origem'] == compromisso and i['previsto'])
+        serie = {'chave': previsto['chave'], 'origem': compromisso,
+            'mes': previsto['mes'], 'data': previsto['data'], 'escopo': 'serie',
+            'acao': 'alterar', 'integral': 14003, 'pessoal': 9001}
+        item = {'chave': previsto['chave'], 'origem': compromisso,
+            'mes': previsto['mes'], 'data': previsto['data'], 'escopo': 'item',
+            'acao': 'alterar', 'integral': 12003, 'pessoal': 8001}
+
+        resultado = self.simular({**vazio, 'alteracoes': [serie, item]})
+        linha = next(i for i in resultado['meses'][0]['itens']
+                     if i['chave'] == previsto['chave'])
+        self.assertEqual(linha['simulado'], {'integral': 12003, 'pessoal': 8001})
+        self.assertEqual(resultado['sem_efeito'], [serie['chave']])
+
+    def test_adicoes_pontual_assinatura_fatura_e_parcelas_preservam_centavos(self):
+        inicio = self.proximo_mes
+        cenario = {'nome': 'Novos gastos', 'inicio': self.mes(inicio), 'alteracoes': [],
+            'adicoes': [
+                {'descricao': 'Avulso', 'tipo': 'pontual', 'data': inicio.isoformat(),
+                 'integral': 10001, 'pessoal': 3333},
+                {'descricao': 'Plano', 'tipo': 'assinatura', 'data': inicio.isoformat(),
+                 'integral': 1000, 'pessoal': 500, 'intervalo': 2,
+                 'fim': (self.somar_mes(inicio, 4) + dt.timedelta(days=1)).isoformat(),
+                 'meio': 'cartao'},
+                {'descricao': 'Fatura prevista', 'tipo': 'fatura', 'data': inicio.isoformat(),
+                 'integral': 2000, 'pessoal': 1200},
+                {'descricao': 'Compra dividida', 'tipo': 'parcelado', 'data': inicio.isoformat(),
+                 'integral': 10001, 'pessoal': 5000, 'parcelas': 3, 'meio': 'cartao'},
+            ]}
+        resultado = self.simular(cenario)
+        itens = [i for m in resultado['meses'] for i in m['itens']
+                 if i['descricao'] == 'Compra dividida']
+        self.assertEqual(len(itens), 3)
+        self.assertEqual(sum(i['simulado']['integral'] for i in itens), 10001)
+        self.assertEqual(sum(i['simulado']['pessoal'] for i in itens), 5000)
+        self.assertEqual(sum(m['diferenca']['integral'] for m in resultado['meses']), 25002)
+        self.assertEqual(sum(m['diferenca']['pessoal'] for m in resultado['meses']), 11033)
+        self.assertEqual(sum(m['diferenca']['cartao_integral'] for m in resultado['meses']), 15001)
+        self.assertEqual({i['meio'] for m in resultado['meses'] for i in m['itens']
+                          if i['descricao'] == 'Compra dividida'}, {'cartao'})
+
+    def test_parte_desconhecida_nao_vira_zero_ou_valor_inventado(self):
+        compromisso = self.compromisso('Parte desconhecida', 9000, None)
+        mes = self.mes(self.proximo_mes)
+        antes = self.hash_financeiro()
+        cenario = {'nome': 'Com novo gasto', 'inicio': mes, 'alteracoes': [], 'adicoes': [
+            {'descricao': 'Novo curso', 'tipo': 'pontual', 'data': self.proximo_mes.isoformat(),
+             'integral': 1000, 'pessoal': 1000}]}
+        resultado = self.simular(cenario)
+        item = next(i for i in resultado['meses'][0]['itens'] if i['origem'] == compromisso)
+        self.assertIsNone(item['atual']['pessoal'])
+        self.assertEqual(self.hash_financeiro(), antes)
+
+    def test_salvar_cenarios_nao_muda_hash_da_base_financeira(self):
+        self.compromisso()
+        antes = self.hash_financeiro()
+        sqlite_antes = hashlib.sha256(self.b.db.read_bytes()).digest()
+        for nome in ('Plano A', 'Plano B'):
+            planejamento(self.b, {'acao': 'salvar', 'cenario': {
+                'nome': nome, 'inicio': self.mes(self.proximo_mes),
+                'alteracoes': [], 'adicoes': []}})
+        self.assertEqual(self.hash_financeiro(), antes)
+        self.assertEqual(hashlib.sha256(self.b.db.read_bytes()).digest(), sqlite_antes)
+
+
+if __name__ == '__main__':
+    unittest.main()

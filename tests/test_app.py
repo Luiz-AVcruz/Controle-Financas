@@ -3,7 +3,7 @@ import copy
 import unittest
 from unittest.mock import patch
 import test_acertos as fixtures
-from app_bridge import preparar, aplicar, consultar
+from app_bridge import preparar, aplicar, consultar, planejamento
 from nucleo import Base, restaurar
 
 class DesktopTest(unittest.TestCase):
@@ -49,6 +49,20 @@ class DesktopTest(unittest.TestCase):
         x=self.b.exportar()['registros']['jantar']['dados']
         self.assertEqual(x['pessoal_centavos'],10833);self.assertEqual(x['vencimento'],'2026-12-09')
         self.assertEqual(consultar(self.b,'2026-12')['meses'][0]['total_conhecido_centavos'],10833)
+    def test_consulta_e_simulacao_reutilizam_leitura_verificada(self):
+        self.inicial()
+        with patch.object(self.b,'exportar',wraps=self.b.exportar) as leitura:
+            consulta=consultar(self.b,'2026-12')
+            self.assertEqual(len(consulta['meses']),12)
+            self.assertEqual(consulta['acertos']['registros'][0]['restante_centavos'],5334)
+            leitura.assert_called_once_with()
+        with patch.object(self.b,'exportar',wraps=self.b.exportar) as leitura:
+            cenario={'nome':'Teste','inicio':'2026-12','alteracoes':[],'adicoes':[]}
+            resultado=planejamento(self.b,{'acao':'simular','cenario':cenario})
+            self.assertEqual(len(resultado['meses']),12)
+            self.assertEqual(resultado['acumulado']['diferenca']['pessoal'],0)
+            leitura.assert_called_once_with()
+
     def test_quitacao_legada_sem_data_inventada(self):
         a=self.acerto('a','Pessoa',5334,cobranca='jantar');a['dados']['situacao']='acertado';self.b.aplicar(self.lote(a))
         r=self.b.acertos()['registros'][0];self.assertEqual(r['liquidado_centavos'],5334)

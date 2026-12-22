@@ -74,6 +74,17 @@ async fn consultar(state: State<'_, Shared>, mes: String, inicio_horizonte: Opti
     }).await.map_err(|_| "Falha ao consultar")?
 }
 
+#[tauri::command]
+async fn planejamento(state: State<'_, Shared>, pedido: Value) -> Result<Value, String> {
+    let state = state.inner().clone();
+    let active = Active::enter(state.active.clone())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let _active = active;
+        let guard = state.lock.lock().map_err(|_| "Operação indisponível")?;
+        call(&state.bridge, &guard.root, &state.backups, "planejamento", pedido)
+    }).await.map_err(|_| "Falha ao abrir o planejamento")?
+}
+
 fn guardar_previa(guard: &mut Inner, response: Value, ofx: Option<Arc<Ofx>>) -> Result<Value, String> {
     let lote = response.get("lote").cloned().ok_or("Prévia sem lote")?;
     let token = uuid::Uuid::new_v4().to_string();
@@ -252,9 +263,10 @@ fn main() {
             let config = app.path().app_config_dir()?.join("base-ativa.json");
             let arg = |nome| std::env::args_os().skip_while(|x| x != nome).nth(1).map(PathBuf::from);
             let explicita = arg("--raiz");
-            let salva = || fs::read(&config).ok().and_then(|conteudo| serde_json::from_slice(&conteudo).ok());
-            let raiz_inicial = explicita.clone().unwrap_or_else(|| dados.join("base"));
-            let root = if explicita.is_some() { raiz_inicial.clone() } else { salva().unwrap_or_else(|| raiz_inicial.clone()) };
+            let raiz_inicial = explicita.clone().or_else(|| arg("--raiz-inicial")).unwrap_or_else(|| dados.join("base"));
+            let config = explicita.is_none().then_some(config);
+            let root = config.as_ref().and_then(|pasta| fs::read(pasta).ok())
+                .and_then(|conteudo| serde_json::from_slice(&conteudo).ok()).unwrap_or_else(|| raiz_inicial.clone());
             let backups = arg("--backups").unwrap_or(app.path().home_dir()?.join("Misc/Backups/Finanças"));
             let bridge = app.path().resource_dir()?.join("python/app_bridge.py");
             #[cfg(debug_assertions)]
@@ -266,7 +278,7 @@ fn main() {
             app.manage(Shared {
                 lock: Arc::new(Mutex::new(Inner { root, draft: None, ofx: None })),
                 active: Arc::new((Mutex::new(0), Condvar::new())),
-                dados, raiz_inicial, config: explicita.is_none().then_some(config), backups, bridge,
+                dados, raiz_inicial, config, backups, bridge,
             });
             Ok(())
         })
@@ -281,7 +293,7 @@ fn main() {
                 };
             }
         })
-        .invoke_handler(tauri::generate_handler![consultar, preparar, aplicar, importar_ofx, dados])
+        .invoke_handler(tauri::generate_handler![consultar, planejamento, preparar, aplicar, importar_ofx, dados])
         .run(tauri::generate_context!())
         .expect("Falha ao iniciar aplicativo");
 }
@@ -300,7 +312,15 @@ mod tests {
         assert_eq!(consultar(&root)["base_ausente"], true);
         assert!(!root.exists());
         assert_eq!(call(&bridge, &root, &backups, "iniciar", json!({})).unwrap()["iniciada"], true);
+        let planejamento = call(&bridge, &root, &backups, "planejamento", json!({"acao":"listar"})).unwrap();
+        assert_eq!(planejamento["cenarios"], json!([]));
         let antes = consultar(&root);
+        let cenario = json!({"nome":"Teste isolado","inicio":antes["mes_selecionado"],
+                             "alteracoes":[],"adicoes":[]});
+        let previa = call(&bridge, &root, &backups, "planejamento",
+                          json!({"acao":"simular","cenario":cenario})).unwrap();
+        assert_eq!(previa["meses"].as_array().unwrap().len(), 12);
+        assert_eq!(previa["acumulado"]["diferenca"]["pessoal"], 0);
         let backup = call(&bridge, &root, &backups, "backup", json!({})).unwrap();
         let copia = tmp.path().join("recuperada");
         let pedido = json!({"arquivo":backup["arquivo"],"destino":copia});

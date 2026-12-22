@@ -39,6 +39,19 @@ class AutonomiaTest(unittest.TestCase):
     def aplicar_ofx(self, previa):
         return aplicar(self.b, previa['lote'], self.pasta, previa['revisao'])
 
+    def tornar_origem_ofx_legada(self):
+        rs = self.b.exportar()['registros']
+        rid = next(i for i, r in rs.items() if i.startswith('tx-'))
+        registro = rs[rid]
+        dados = copy.deepcopy(registro['dados'])
+        localizador = dados['origens'][0]['localizador']
+        identidade = localizador.rsplit('; identidade OFX ', 1)[1]
+        dados['origens'][0]['localizador'] = f'STMTTRN #1; FITID x; identidade OFX {identidade}'
+        self.b.aplicar({'id': 'fixture-origem-ofx-legada', 'registros': [
+            {'id': rid, 'tipo': registro['tipo'], 'dados': dados,
+             'versao_esperada': registro['versao'], 'motivo': 'Fixture legado'}
+        ]})
+
     def test_posicao_sem_fatura_e_anulacao_com_auditoria(self):
         foto = self.cadastrar('criar_posicao', descricao='Saldo de abertura',
                               data='2026-11-14', ativos=[{'nome': 'Carteira', 'valor_centavos': 5000}])
@@ -161,3 +174,66 @@ class AutonomiaTest(unittest.TestCase):
         faturas = [r for r in self.b.exportar()['registros'].values() if r['tipo']=='fatura']
         self.assertEqual(len(faturas), 1)
         self.assertEqual(faturas[0]['dados']['linhas_pendentes'], 0)
+
+    def test_fitid_igual_com_valor_corrigido_exige_revisao(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+
+        self.arquivo.write_text(fixture(valor='-12.00'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertTrue(linha['revisar_fitid'])
+        self.assertIsNone(linha['existente'])
+        self.assertFalse(linha['conflito'])
+        self.assertEqual(linha['sugestao'], '')
+        self.assertEqual(linha['candidatos'], [])
+        with self.assertRaisesRegex(ValueError, 'Classifique o movimento'):
+            self.preparar_ofx([{}], aceitar=True)
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1200}], aceitar=True))
+        self.assertEqual(self.b.mes('2026-12')['total_integral_centavos'], 2200)
+
+    def test_fitid_reutilizado_com_data_nova_pode_ser_confirmado(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+
+        self.arquivo.write_text(fixture(valor='-12.00').replace('20261114000000', '20261115000000'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertTrue(linha['revisar_fitid'])
+        self.assertEqual(linha['registros_fitid_suspeitos'], [
+            {'descricao': 'Loja', 'data': '2026-11-14', 'valor_centavos': 1000}
+        ])
+        self.assertEqual(linha['candidatos'], [])
+        self.assertIsNone(linha['existente'])
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1200}], aceitar=True))
+        self.assertEqual(self.b.mes('2026-12')['total_integral_centavos'], 2200)
+
+    def test_fitid_legado_deriva_conta_da_fonte_arquivada(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+        self.tornar_origem_ofx_legada()
+
+        self.arquivo.write_text(fixture(valor='-12.00'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertTrue(linha['revisar_fitid'])
+
+    def test_fitid_legado_nao_cruza_contas_diferentes(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+        self.tornar_origem_ofx_legada()
+
+        self.arquivo.write_text(fixture(valor='-12.00').replace('conta-ficticia', 'outra-conta'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertFalse(linha['revisar_fitid'])
+        self.assertEqual(linha['sugestao'], 'cobranca')
+
+    def test_fitid_legado_sem_fonte_arquivada_nao_gera_alerta(self):
+        self.arquivo.write_text(fixture())
+        self.aplicar_ofx(self.preparar_ofx([{'acao': 'cobranca', 'pessoal_centavos': 1000}]))
+        self.tornar_origem_ofx_legada()
+        rs = self.b.exportar()['registros']
+        rid = next(i for i in rs if i.startswith('tx-'))
+        fonte = rs[rs[rid]['dados']['origens'][0]['fonte']]
+        (self.b.raiz/fonte['dados']['armazenado']).unlink()
+
+        self.arquivo.write_text(fixture(valor='-12.00'))
+        linha = revisar_fatura(self.b, self.arquivo, self.vencimento)['linhas'][0]
+        self.assertFalse(linha['revisar_fitid'])

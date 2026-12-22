@@ -3,10 +3,12 @@ import argparse
 import copy
 import datetime as dt
 import json
+import os
 from pathlib import Path
 import sys
+import tempfile
 import uuid
-from nucleo import Base, exigir, mesval, somames, restaurar
+from nucleo import Base, exigir, mesval, somames, restaurar, sincronizar_pasta
 
 EDITAVEIS = {
  'cobranca': 'descricao data vencimento valor_centavos pessoal_centavos contexto',
@@ -25,19 +27,15 @@ EDITAVEIS = {
 
 def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
     with b.trava():
-        exigir(b.verificar()['integridade'], 'Base sem integridade: consulta bloqueada')
-        e=b.exportar(); rs=e['registros']
+        prova,e=b._snapshot_verificado()
+        exigir(prova['integridade'], 'Base sem integridade: consulta bloqueada')
+        rs=e['registros']
         mes=mes or max((r['dados']['vencimento'][:7] for r in rs.values() if r['tipo']=='fatura' and not r['dados'].get('anulado')),default=dt.date.today().isoformat()[:7])
         mes=mesval(mes)
         inicio=dt.date.fromisoformat(mesval(inicio_horizonte or mes)+'-01')
         referencias=[somames(inicio,n).isoformat()[:7] for n in range(12)]
         exigir(mes in referencias,'O mês selecionado deve estar no período exibido')
-        meses=[b._mes(ref) for ref in referencias]
-        for m in meses:
-            previsoes=[p for p in m['previsoes_mes_e_tres_seguintes'] if p['data'][:7]==m['mes']]
-            m['previsao_pessoal_centavos']=sum(p['pessoal_centavos'] for p in previsoes if p.get('pessoal_centavos') is not None and p.get('moeda')=='BRL')
-            m['aulas_planejadas_centavos']=sum(p['valor_centavos'] for p in m['planos_aulas_mes'])
-            m['total_planejado_conhecido_centavos']=m['total_conhecido_centavos']+m['previsao_pessoal_centavos']+m['aulas_planejadas_centavos']
+        meses=[b._mes(ref,rs=rs,avisos_base=prova['avisos']) for ref in referencias]
         from analise import analisar_mes, consultar_destinacao, consultar_renda, resumir_compras
         analises=[analisar_mes(rs,m) for m in meses]
         for m,a in zip(meses,analises):
@@ -62,7 +60,7 @@ def consultar(b, mes=None, inicio_horizonte=None, mes_servicos=None):
         servicos=consultar_servicos(rs,mes_servicos)
         renda=consultar_renda(rs,mes)
         destinacao=consultar_destinacao(rs,analises[referencias.index(mes)],renda)
-        return dict(registros=rs,mes_selecionado=mes,inicio_horizonte=referencias[0],meses=meses,categorias=categorias,analises=analises,resumos_compras=resumir_compras(rs),agenda=agenda,acertos=b._acertos(),posicoes=sorted(pos,key=lambda x:x['data'],reverse=True),aulas=calendario,servicos=servicos,renda=renda,destinacao=destinacao,pendencias=[dict(r['dados'],id=i) for i,r in rs.items() if r['tipo']=='pendencia' and not r['dados']['resolvida']],atualizado=e['auditoria'][-1]['instante'] if e['auditoria'] else None,editaveis={t:s.split() for t,s in EDITAVEIS.items()})
+        return dict(registros=rs,mes_selecionado=mes,inicio_horizonte=referencias[0],meses=meses,categorias=categorias,analises=analises,resumos_compras=resumir_compras(rs),agenda=agenda,acertos=b._acertos(rs=rs),posicoes=sorted(pos,key=lambda x:x['data'],reverse=True),aulas=calendario,servicos=servicos,renda=renda,destinacao=destinacao,pendencias=[dict(r['dados'],id=i) for i,r in rs.items() if r['tipo']=='pendencia' and not r['dados']['resolvida']],atualizado=e['auditoria'][-1]['instante'] if e['auditoria'] else None,editaveis={t:s.split() for t,s in EDITAVEIS.items()})
 
 def preparar(b,pedido):
     exigir(isinstance(pedido,dict),'Pedido inválido')
@@ -140,6 +138,57 @@ def aplicar(b,lote,pasta=Path('.'),revisao=None):
             resultado.setdefault('avisos_operacao',[]).append('Gravação financeira concluída; falhou somente o registro auxiliar em arquivo: '+str(exc))
     return resultado
 
+def planejamento(b,pedido):
+    from planejamento import simular, validar_cenario
+    exigir(isinstance(pedido,dict),'Pedido de planejamento inválido')
+    acao=pedido.get('acao')
+    with b.trava():
+        exigir(b.db.is_file(),'Crie ou abra uma base para planejar')
+        if acao=='simular':
+            return simular(b,pedido.get('cenario'))
+        arquivo=b.db.with_name('planejamento.json')
+        if arquivo.exists():
+            salvos=json.loads(arquivo.read_text(encoding='utf-8'))
+            exigir(isinstance(salvos,list),'Arquivo de cenários inválido')
+            cenarios=[validar_cenario(c) for c in salvos]
+            ids={c.get('id') for c in cenarios}
+            exigir(None not in ids and len(ids)==len(cenarios),'IDs inválidos no arquivo de cenários')
+        else:
+            cenarios=[]
+        if acao=='listar':
+            return {'cenarios':cenarios}
+        if acao=='salvar':
+            cenario=validar_cenario(pedido.get('cenario'))
+            id_=cenario.get('id')
+            if id_ is None:
+                cenario['id']=str(uuid.uuid4())
+                cenarios.append(cenario)
+            else:
+                exigir(any(c['id']==id_ for c in cenarios),'Cenário salvo não encontrado')
+                cenarios=[cenario if c['id']==id_ else c for c in cenarios]
+            resultado={'cenario':cenario}
+        elif acao=='excluir':
+            id_=pedido.get('id')
+            exigir(any(c['id']==id_ for c in cenarios),'Cenário salvo não encontrado')
+            cenarios=[c for c in cenarios if c['id']!=id_]
+            resultado={}
+        else:
+            raise ValueError('Ação de planejamento desconhecida')
+        temporario=None
+        try:
+            with tempfile.NamedTemporaryFile(mode='w',encoding='utf-8',dir=arquivo.parent,delete=False) as tmp:
+                temporario=Path(tmp.name)
+                json.dump(cenarios,tmp,ensure_ascii=False)
+                tmp.flush()
+                os.fsync(tmp.fileno())
+            temporario.replace(arquivo)
+            sincronizar_pasta(arquivo.parent)
+        finally:
+            if temporario is not None:
+                temporario.unlink(missing_ok=True)
+        return resultado
+
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument('--raiz',required=True,type=Path);parser.add_argument('--backups',type=Path,default=Path.home()/'Misc/Backups/Finanças');a=parser.parse_args()
     try:
@@ -164,6 +213,7 @@ def main():
             from ofx import preparar_fatura
             res=preparar_fatura(b,Path(d['arquivo']),d['pedido'])
         elif acao=='preparar':res=preparar(b,d)
+        elif acao=='planejamento':res=planejamento(b,d)
         elif acao=='aplicar':res=aplicar(b,d['lote'],Path(d.get('pasta','.')),d.get('revisao'))
         else:raise ValueError('Operação desconhecida')
         print(json.dumps({'ok':True,'resultado':res},ensure_ascii=False))
